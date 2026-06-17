@@ -20,4 +20,5 @@ output/
 web/node_modules/
 web/.next/
 web/out/
-web/public/data/        # personal exported collection — do not commit
+# personal exported collection — do not commit
+web/public/data/
