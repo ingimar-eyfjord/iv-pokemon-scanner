@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from . import cp, refdata
+from . import collection, cp, refdata
 
 
 def _print_species(species_id: str) -> None:
@@ -35,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     p_pvp.add_argument("--league", default="great", choices=sorted(refdata.LEAGUES), help="PvP league")
     p_pvp.add_argument("--top", type=int, default=15, help="How many to show (default: 15)")
 
+    sub.add_parser("collection", help="List the keepers stored in data/processed/collection.json")
+
     args = parser.parse_args(argv)
 
     if args.command == "refdata":
@@ -45,7 +47,23 @@ def main(argv: list[str] | None = None) -> int:
         _print_species(args.species)
     elif args.command == "pvp":
         _print_pvp(args.league, args.top)
+    elif args.command == "collection":
+        _print_collection()
     return 0
+
+
+def _print_collection() -> None:
+    keepers = collection.load_keepers()
+    if not keepers:
+        print("No keepers yet. Drop appraisal screenshots and ingest them first.")
+        return
+    print(f"Your collection — {len(keepers)} keeper(s):\n")
+    print(f"  {'pokemon':22} {'lvl':>4}  {'IVs':>9} {'IV%':>4}  {'CP':>5}  tags")
+    print(f"  {'-'*22} {'-'*4}  {'-'*9} {'-'*4}  {'-'*5}  {'-'*12}")
+    for k in sorted(keepers, key=lambda x: x["iv_pct"], reverse=True):
+        ivs = f"{k['iv_atk']}/{k['iv_def']}/{k['iv_hp']}"
+        name = k["name"] + (" ✦" if k.get("shadow") else "")
+        print(f"  {name:22} {k['level']:>4}  {ivs:>9} {k['iv_pct']:>3}%  {k['cp']:>5}  {', '.join(k.get('tags', []))}")
 
 
 def _print_pvp(league: str, n: int) -> None:
