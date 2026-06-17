@@ -63,14 +63,18 @@ def locate_iv_bars(track: np.ndarray) -> list[int]:
     return [g[len(g) // 2] for g in bands]
 
 
-def read_iv_bars(image_path: str | Path, centers: list[int] | None = None) -> tuple[int, int, int]:
-    """Return approximate (atk, def, hp) IVs (0–15) read from the appraisal bars.
+_STAT_NAMES = ("Attack", "Defense", "HP")
+
+
+def analyze_iv_bars(image_path: str | Path, centers: list[int] | None = None) -> dict:
+    """Detailed read of the appraisal bars — geometry, per-bar colour, fraction, and IV.
 
     A red-dominant bar is a maxed stat (15). An orange bar is sub-15; its filled length
-    against the full track gives the value. These are only approximate — ivsolver snaps
-    them to the unique CP+HP-consistent combo.
+    against the full track gives the value. The IVs are approximate — ivsolver snaps them
+    to the unique CP+HP-consistent combo.
     """
     a = np.asarray(Image.open(image_path).convert("RGB")).astype(int)
+    H, W, _ = a.shape
     red, orange, gray = _masks(a)
     fill = red | orange
     track = fill | gray
@@ -78,20 +82,30 @@ def read_iv_bars(image_path: str | Path, centers: list[int] | None = None) -> tu
         centers = locate_iv_bars(track)
 
     start = min(np.where(_row(fill, yc))[0].min() for yc in centers)
-    # Full-track end = furthest any bar's track reaches, windowed left of the leader artwork.
-    width_cap = start + 480
+    width_cap = start + 480  # window left of the team-leader artwork
     full_end = max(
         (np.where(_row(track, yc)[start:width_cap])[0].max() + start) for yc in centers
     )
+    bar_len = full_end - start
 
-    ivs = []
-    for yc in centers:
+    bars = []
+    for stat, yc in zip(_STAT_NAMES, centers):
         red_row = _row(red, yc)[start : full_end + 1]
         orange_row = _row(orange, yc)[start : full_end + 1]
         if red_row.sum() >= orange_row.sum():
-            ivs.append(15)  # red ⇒ maxed stat
+            color, fraction, iv = "red", 1.0, 15
         else:
             o = np.where(orange_row)[0]
             fill_end = o.max() + start if len(o) else start
-            ivs.append(min(14, round((fill_end - start) / (full_end - start) * 15)))
-    return tuple(ivs)  # type: ignore[return-value]
+            fraction = (fill_end - start) / bar_len
+            color, iv = "orange", min(14, round(fraction * 15))
+        bars.append({"stat": stat, "center": yc, "color": color,
+                     "fraction": round(fraction, 3), "iv": iv})
+
+    return {"size": (W, H), "centers": centers, "start": start, "full_end": full_end, "bars": bars}
+
+
+def read_iv_bars(image_path: str | Path, centers: list[int] | None = None) -> tuple[int, int, int]:
+    """Return approximate (atk, def, hp) IVs (0–15) read from the appraisal bars."""
+    bars = analyze_iv_bars(image_path, centers)["bars"]
+    return tuple(b["iv"] for b in bars)  # type: ignore[return-value]

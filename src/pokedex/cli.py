@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from . import collection, cp, refdata
+from . import collection, cp, ivsolver, refdata, screenshot
 
 
 def _print_species(species_id: str) -> None:
@@ -37,6 +37,12 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("collection", help="List the keepers stored in data/processed/collection.json")
 
+    p_ins = sub.add_parser("inspect", help="Show what the bar reader extracts from an appraisal screenshot")
+    p_ins.add_argument("image", help="Path to the appraisal screenshot")
+    p_ins.add_argument("--species", help="Species id, to also solve exact IVs")
+    p_ins.add_argument("--cp", type=int, help="CP read from the screenshot")
+    p_ins.add_argument("--hp", type=int, help="HP read from the screenshot")
+
     args = parser.parse_args(argv)
 
     if args.command == "refdata":
@@ -49,7 +55,33 @@ def main(argv: list[str] | None = None) -> int:
         _print_pvp(args.league, args.top)
     elif args.command == "collection":
         _print_collection()
+    elif args.command == "inspect":
+        _inspect(args.image, args.species, args.cp, args.hp)
     return 0
+
+
+def _inspect(image: str, species: str | None, cp_val: int | None, hp_val: int | None) -> None:
+    info = screenshot.analyze_iv_bars(image)
+    w, h = info["size"]
+    print(f"Image: {image}  ({w}x{h})")
+    print(f"Bars located at rows {info['centers']}  | track x=[{info['start']}..{info['full_end']}]\n")
+    print(f"  {'stat':8} {'color':7} {'fill':>6}  IV")
+    print(f"  {'-'*8} {'-'*7} {'-'*6}  --")
+    for b in info["bars"]:
+        print(f"  {b['stat']:8} {b['color']:7} {b['fraction']*100:5.0f}%  {b['iv']:>2}")
+    read = tuple(b["iv"] for b in info["bars"])
+    print(f"\n  bar read (Atk/Def/HP): {read[0]}/{read[1]}/{read[2]}")
+
+    if species and cp_val and hp_val:
+        cands = ivsolver.iv_candidates(species, cp_val, hp_val)
+        sol = ivsolver.pick(cands, read)
+        snapped = (sol.iv_atk, sol.iv_def, sol.iv_hp) != read
+        print(f"\n  solved: {species} L{sol.level}  {sol.iv_atk}/{sol.iv_def}/{sol.iv_hp}  "
+              f"{sol.iv_pct}%  (from {len(cands)} CP+HP candidates)")
+        if snapped:
+            print(f"  note: bar read {read} was snapped to the nearest CP+HP-consistent combo")
+    elif species or cp_val or hp_val:
+        print("\n  (pass --species, --cp and --hp together to also solve exact IVs)")
 
 
 def _print_collection() -> None:
