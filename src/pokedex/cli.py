@@ -6,7 +6,7 @@ import argparse
 
 from pathlib import Path
 
-from . import collection, coordinator, cp, db, ivsolver, ocr, refdata, roster, screenshot
+from . import collection, coordinator, cp, db, ivsolver, ocr, reconcile, refdata, roster, screenshot
 from .analytics import pvp
 
 DETAILS_DIR = "data/raw/details"
@@ -94,7 +94,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _roster(args) -> int:
-    from collections import Counter
     from pathlib import Path
 
     cells = roster.scan_folder(args.folder)
@@ -104,26 +103,46 @@ def _roster(args) -> int:
     species = refdata.load_species()
     entries = [{"species_id": c.species_id, "name": species[c.species_id]["name"],
                 "cp": c.cp, "favorite": c.favorite, "shadow": c.shadow} for c in cells]
-    db.replace_roster(entries)
-
     shots = sorted(p for p in Path(args.folder).iterdir() if p.suffix.lower() in roster._IMAGE_EXTS)
     header = roster.read_total(shots[0]) if shots else None
-    captured = {(k["species_id"], k["cp"]) for k in db.current_collection()}
-    have = sum(1 for e in entries if (e["species_id"], e["cp"]) in captured)
-    counts = Counter(e["name"] for e in entries)
 
-    print(f"Roster census from {args.folder}/: {len(entries)} entries"
+    conn = db.connect()
+    prev_ids = db.recent_scan_ids(1, conn)
+    prev_cells = db.scan_cells(prev_ids[0], conn) if prev_ids else None
+    db.record_roster_scan(entries, header, conn)
+
+    print(f"Roster scan from {args.folder}/: {len(entries)} entries"
           + (f" (box header says {header} owned)" if header else "") + ".")
-    print(f"  favorited: {sum(e['favorite'] for e in entries)}  | shadow: {sum(e['shadow'] for e in entries)}")
-    print(f"  detail-captured: {have}\n")
-    print("Most common species:")
-    for name, n in counts.most_common(args.top):
-        print(f"  {n:3}×  {name}")
-    print("\nTop CP:")
-    for e in entries[:10]:
-        mark = "✓" if (e["species_id"], e["cp"]) in captured else " "
-        flags = ("★" if e["favorite"] else " ") + ("ᔆ" if e["shadow"] else " ")
-        print(f"  {mark} CP{e['cp']:<5} {flags} {e['name']}")
+    print(f"  favorited: {sum(e['favorite'] for e in entries)}  | shadow: {sum(e['shadow'] for e in entries)}\n")
+
+    if prev_cells is None:
+        print("First scan — nothing to compare against yet.")
+    else:
+        rep = reconcile.reconcile(prev_cells, entries)
+        print("Since the last scan:")
+        for sid, n in rep["new_species"]:
+            print(f"  + new: {n}× {species[sid]['name']}")
+        for src, dst, n in rep["evolutions"]:
+            print(f"  ↗ evolved: {n}× {species[src]['name']} → {species[dst]['name']}")
+        for fam, pt, nt in rep["family_deltas"]:
+            print(f"  ~ {species.get(fam, {}).get('name', fam)} family: {pt} → {nt}")
+        for sid, n in rep["gone_species"]:
+            print(f"  - gone (transferred?): {n}× {species[sid]['name']}")
+        if not any(rep.values()):
+            print("  no changes detected.")
+
+    for u in reconcile.keeper_sync(entries, conn):
+        print(f"  ⤴ powered up: {u['name']} CP{u['from_cp']} → CP{u['to_cp']} (now L{u['level']}, level inferred)")
+
+    current = db.current_collection(conn)
+    captured = {(k["species_id"], k["cp"]) for k in current}
+    needs_appraisal = [e for e in entries if (e["species_id"], e["cp"]) not in captured]
+    needs_moveset = [k for k in current if not k["fast_move"]]
+    print(f"\nWorklist: {len(needs_appraisal)} need appraisal · {len(needs_moveset)} captured but missing moves")
+    print("Highest-CP still needing appraisal:")
+    for e in needs_appraisal[:8]:
+        print(f"   CP{e['cp']:<5} {e['name']}")
+    conn.close()
     return 0
 
 

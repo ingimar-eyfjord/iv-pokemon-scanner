@@ -44,10 +44,13 @@ CREATE TABLE IF NOT EXISTS snapshots (
     shadow INTEGER DEFAULT 0,
     source_images TEXT
 );
-CREATE TABLE IF NOT EXISTS roster (
+CREATE TABLE IF NOT EXISTS roster_scans (
+    id INTEGER PRIMARY KEY, scanned_at TEXT, header_total INTEGER, cell_count INTEGER
+);
+CREATE TABLE IF NOT EXISTS roster_cells (
+    scan_id INTEGER NOT NULL REFERENCES roster_scans(id),
     species_id TEXT, name TEXT, cp INTEGER,
-    favorite INTEGER DEFAULT 0, shadow INTEGER DEFAULT 0,
-    scanned_at TEXT
+    favorite INTEGER DEFAULT 0, shadow INTEGER DEFAULT 0
 );
 """
 
@@ -144,6 +147,7 @@ def _row_to_current(r: sqlite3.Row) -> dict:
         "pokemon_id": r["pokemon_id"],
         "species_id": r["species_id"],
         "name": r["name"],
+        "family_id": r["family_id"],
         "types": json.loads(r["types"]) if r["types"] else [],
         "cp": r["cp"],
         "hp": r["hp"],
@@ -169,7 +173,7 @@ def current_collection(conn: sqlite3.Connection | None = None) -> list[dict]:
     try:
         rows = conn.execute(
             """SELECT p.id AS pokemon_id, p.caught_date, p.caught_location, p.iv_atk, p.iv_def,
-                      p.iv_hp, p.gender, p.shiny, p.lucky, p.tags,
+                      p.iv_hp, p.gender, p.shiny, p.lucky, p.tags, p.family_id,
                       s.species_id, s.name, s.types, s.cp, s.hp, s.level, s.fast_move,
                       s.charged_moves, s.shadow
                FROM pokemon p
@@ -183,20 +187,50 @@ def current_collection(conn: sqlite3.Connection | None = None) -> list[dict]:
             conn.close()
 
 
-def replace_roster(entries: list[dict], conn: sqlite3.Connection | None = None) -> None:
-    """Replace the stored roster census with a fresh scan."""
+def record_roster_scan(entries: list[dict], header_total: int | None = None,
+                       conn: sqlite3.Connection | None = None) -> int:
+    """Store a roster scan (a timestamped census) and return its scan id."""
     own = conn is None
     conn = conn or connect()
     try:
-        ts = _now()
-        conn.execute("DELETE FROM roster")
+        cur = conn.execute(
+            "INSERT INTO roster_scans (scanned_at, header_total, cell_count) VALUES (?,?,?)",
+            (_now(), header_total, len(entries)),
+        )
+        scan_id = cur.lastrowid
         conn.executemany(
-            "INSERT INTO roster (species_id, name, cp, favorite, shadow, scanned_at) "
+            "INSERT INTO roster_cells (scan_id, species_id, name, cp, favorite, shadow) "
             "VALUES (?,?,?,?,?,?)",
-            [(e["species_id"], e["name"], e["cp"], int(e.get("favorite", False)),
-              int(e.get("shadow", False)), ts) for e in entries],
+            [(scan_id, e["species_id"], e["name"], e["cp"], int(e.get("favorite", False)),
+              int(e.get("shadow", False))) for e in entries],
         )
         conn.commit()
+        return scan_id
+    finally:
+        if own:
+            conn.close()
+
+
+def recent_scan_ids(n: int = 2, conn: sqlite3.Connection | None = None) -> list[int]:
+    own = conn is None
+    conn = conn or connect()
+    try:
+        rows = conn.execute("SELECT id FROM roster_scans ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return [r["id"] for r in rows]
+    finally:
+        if own:
+            conn.close()
+
+
+def scan_cells(scan_id: int, conn: sqlite3.Connection | None = None) -> list[dict]:
+    own = conn is None
+    conn = conn or connect()
+    try:
+        rows = conn.execute(
+            "SELECT species_id, name, cp, favorite, shadow FROM roster_cells WHERE scan_id=?",
+            (scan_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
     finally:
         if own:
             conn.close()
