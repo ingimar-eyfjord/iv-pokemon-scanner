@@ -55,9 +55,13 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--cp", type=int, help="CP read from the screenshot")
     p_ins.add_argument("--hp", type=int, help="HP read from the screenshot")
 
-    p_batch = sub.add_parser("batch", help="Ingest a whole folder of detail/appraisal screenshots")
+    p_batch = sub.add_parser("batch", help="Ingest interleaved detail+appraisal bursts (per-mon capture)")
     p_batch.add_argument("folder", nargs="?", default=DETAILS_DIR, help=f"Folder (default: {DETAILS_DIR})")
     p_batch.add_argument("--dry-run", action="store_true", help="Resolve and report without saving")
+
+    p_dump = sub.add_parser("dump", help="Ingest a two-batch dump: all appraisals, then all detail shots")
+    p_dump.add_argument("folder", nargs="?", default=DETAILS_DIR, help=f"Folder (default: {DETAILS_DIR})")
+    p_dump.add_argument("--dry-run", action="store_true", help="Match and report without saving")
 
     p_roster = sub.add_parser("roster", help="OCR box-grid screenshots into a (species, CP) census")
     p_roster.add_argument("folder", nargs="?", default=ROSTER_DIR, help=f"Folder (default: {ROSTER_DIR})")
@@ -95,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
         return _ingest(args)
     elif args.command == "batch":
         return _batch(args)
+    elif args.command == "dump":
+        return _dump(args)
     elif args.command == "roster":
         return _roster(args)
     return 0
@@ -171,6 +177,36 @@ def _batch(args) -> int:
             print(f"  [{r['status']:9}] {', '.join(r['images'])}  — {r['reason']}")
     print(f"\n{len(results)} group(s): {saved} saved/updated, {len(review)} need review."
           + ("  (dry run — nothing saved)" if args.dry_run else ""))
+    return 0
+
+
+def _dump(args) -> int:
+    results = coordinator.ingest_dump(args.folder, dry_run=args.dry_run)
+    if not results:
+        print(f"No screenshots found in {args.folder}/")
+        return 0
+
+    for r in results:
+        if r.get("keeper"):
+            k = r["keeper"]
+            moves = "+moves" if k.fast_move else "(no moves)"
+            print(f"  [{r['status']:9}] {k.name:14} {k.iv_atk}/{k.iv_def}/{k.iv_hp} ({k.iv_pct}%) "
+                  f"CP{k.cp:<5} {moves:9} <- {', '.join(r['images'])}")
+            for flag in r.get("flags", []):
+                print(f"      ⚠ {flag}")
+        else:
+            print(f"  [{r['status']:9}] {', '.join(r['images'])}  — {r['reason']}")
+
+    def n(*buckets):
+        return sum(1 for r in results if r.get("bucket") in buckets)
+
+    saved = sum(1 for r in results if r.get("status") in ("new", "updated"))
+    keepers = [r for r in results if r.get("keeper")]
+    no_moves = sum(1 for r in keepers if not r["keeper"].fast_move)
+    images = len({img for r in results for img in r["images"]})
+    print(f"\n{images} image(s) → {len(keepers)} keeper(s) ({no_moves} still need a moveset capture), "
+          f"{n('orphan')} orphan detail(s), {n('review')} review, {n('conflict')} conflict(s)."
+          + (f"  {saved} saved/updated." if not args.dry_run else "  (dry run — nothing saved)"))
     return 0
 
 
