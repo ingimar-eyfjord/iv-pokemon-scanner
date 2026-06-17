@@ -95,26 +95,35 @@ def main(argv: list[str] | None = None) -> int:
 
 def _roster(args) -> int:
     from collections import Counter
+    from pathlib import Path
 
-    entries = roster.scan_folder(args.folder)
-    if not entries:
+    cells = roster.scan_folder(args.folder)
+    if not cells:
         print(f"No grid screenshots found in {args.folder}/")
         return 0
+    species = refdata.load_species()
+    entries = [{"species_id": c.species_id, "name": species[c.species_id]["name"],
+                "cp": c.cp, "favorite": c.favorite, "shadow": c.shadow} for c in cells]
     db.replace_roster(entries)
+
+    shots = sorted(p for p in Path(args.folder).iterdir() if p.suffix.lower() in roster._IMAGE_EXTS)
+    header = roster.read_total(shots[0]) if shots else None
     captured = {(k["species_id"], k["cp"]) for k in db.current_collection()}
     have = sum(1 for e in entries if (e["species_id"], e["cp"]) in captured)
     counts = Counter(e["name"] for e in entries)
 
-    print(f"Roster census from {args.folder}/: {len(entries)} unique (species, CP) entries "
-          f"(deduped across overlapping screenshots).")
-    print(f"Detail-captured so far: {have}/{len(entries)}.\n")
-    print(f"Most common species:")
+    print(f"Roster census from {args.folder}/: {len(entries)} entries"
+          + (f" (box header says {header} owned)" if header else "") + ".")
+    print(f"  favorited: {sum(e['favorite'] for e in entries)}  | shadow: {sum(e['shadow'] for e in entries)}")
+    print(f"  detail-captured: {have}\n")
+    print("Most common species:")
     for name, n in counts.most_common(args.top):
         print(f"  {n:3}×  {name}")
-    print(f"\nTop CP:")
+    print("\nTop CP:")
     for e in entries[:10]:
         mark = "✓" if (e["species_id"], e["cp"]) in captured else " "
-        print(f"  {mark} CP{e['cp']:<5} {e['name']}")
+        flags = ("★" if e["favorite"] else " ") + ("ᔆ" if e["shadow"] else " ")
+        print(f"  {mark} CP{e['cp']:<5} {flags} {e['name']}")
     return 0
 
 

@@ -45,7 +45,9 @@ CREATE TABLE IF NOT EXISTS snapshots (
     source_images TEXT
 );
 CREATE TABLE IF NOT EXISTS roster (
-    species_id TEXT, name TEXT, cp INTEGER, scanned_at TEXT
+    species_id TEXT, name TEXT, cp INTEGER,
+    favorite INTEGER DEFAULT 0, shadow INTEGER DEFAULT 0,
+    scanned_at TEXT
 );
 """
 
@@ -189,8 +191,10 @@ def replace_roster(entries: list[dict], conn: sqlite3.Connection | None = None) 
         ts = _now()
         conn.execute("DELETE FROM roster")
         conn.executemany(
-            "INSERT INTO roster (species_id, name, cp, scanned_at) VALUES (?,?,?,?)",
-            [(e["species_id"], e["name"], e["cp"], ts) for e in entries],
+            "INSERT INTO roster (species_id, name, cp, favorite, shadow, scanned_at) "
+            "VALUES (?,?,?,?,?,?)",
+            [(e["species_id"], e["name"], e["cp"], int(e.get("favorite", False)),
+              int(e.get("shadow", False)), ts) for e in entries],
         )
         conn.commit()
     finally:
