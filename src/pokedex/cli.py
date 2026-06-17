@@ -31,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ref.add_argument("--force", action="store_true", help="Re-download even if cached")
     p_ref.add_argument("--species", default="azumarill", help="Species id to print (default: azumarill)")
 
+    p_pvp = sub.add_parser("pvp", help="Print top PvP species for a league (from PvPoke rankings)")
+    p_pvp.add_argument("--league", default="great", choices=sorted(refdata.LEAGUES), help="PvP league")
+    p_pvp.add_argument("--top", type=int, default=15, help="How many to show (default: 15)")
+
     args = parser.parse_args(argv)
 
     if args.command == "refdata":
@@ -39,7 +43,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Reference data ready: {len(species)} species, {len(refdata.load_moves())} moves, "
               f"{len(refdata.load_cpms())} CP-multiplier levels.\n")
         _print_species(args.species)
+    elif args.command == "pvp":
+        _print_pvp(args.league, args.top)
     return 0
+
+
+def _print_pvp(league: str, n: int) -> None:
+    moves = refdata.load_moves()
+
+    def move_name(mid: str) -> str:
+        return moves.get(mid, {}).get("name", mid)
+
+    print(f"Top {n} {league.capitalize()} League Pokémon (PvPoke overall rankings):\n")
+    print(f"  {'#':>2}  {'score':>5}  {'pokemon':22}  recommended moveset")
+    print(f"  {'-'*2}  {'-'*5}  {'-'*22}  {'-'*30}")
+    for i, e in enumerate(refdata.top_pvp(league, n), start=1):
+        moveset = [move_name(m) for m in e.get("moveset", [])]
+        ms = f"{moveset[0]} + {', '.join(moveset[1:])}" if moveset else ""
+        print(f"  {i:>2}  {e.get('score', 0):>5}  {e['speciesName']:22}  {ms}")
 
 
 if __name__ == "__main__":

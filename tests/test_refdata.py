@@ -38,3 +38,24 @@ def test_species_frame_builds():
     df = refdata.species_frame()
     assert df.height > 1000
     assert {"species_id", "base_atk", "types"}.issubset(df.columns)
+
+
+def test_pvp_rankings_sorted_and_shaped():
+    great = refdata.load_pvp_rankings("great")
+    assert len(great) > 500
+    scores = [e.get("score", 0) for e in great]
+    assert scores == sorted(scores, reverse=True)
+    top = great[0]
+    assert {"speciesId", "speciesName", "score", "moveset"}.issubset(top)
+
+
+def test_top_pvp_respects_n_and_leagues():
+    for league in ("great", "ultra", "master"):
+        assert len(refdata.top_pvp(league, 10)) == 10
+
+
+def test_unknown_league_raises():
+    import pytest
+
+    with pytest.raises(KeyError):
+        refdata.load_pvp_rankings("safari")

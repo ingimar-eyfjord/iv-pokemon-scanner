@@ -23,10 +23,19 @@ REF_DIR = Path(__file__).resolve().parents[2] / "data" / "reference"
 GAMEMASTER_URL = "https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.json"
 POKEMON_JS_URL = "https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/js/pokemon/Pokemon.js"
 TYPE_CHART_URL = "https://pogoapi.net/api/v1/type_effectiveness.json"
+RANKINGS_URL = "https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/rankings/all/overall/rankings-{cap}.json"
 
 GAMEMASTER_PATH = REF_DIR / "gamemaster.json"
 CPM_PATH = REF_DIR / "cpm.json"
 TYPE_CHART_PATH = REF_DIR / "type_effectiveness.json"
+RANKINGS_DIR = REF_DIR / "rankings"
+
+# PvP leagues -> CP cap used in PvPoke's ranking filenames.
+LEAGUES = {"great": 1500, "ultra": 2500, "master": 10000}
+
+
+def _rankings_path(cap: int) -> Path:
+    return RANKINGS_DIR / f"rankings-{cap}.json"
 
 _CPM_RE = re.compile(r"var\s+cpms\s*=\s*\[([^\]]+)\]\s*;")
 
@@ -63,10 +72,25 @@ def download_reference(force: bool = False) -> None:
         cpms = _extract_cpms(_get(POKEMON_JS_URL).text)
         CPM_PATH.write_text(json.dumps(cpms, indent=1))
 
+    RANKINGS_DIR.mkdir(parents=True, exist_ok=True)
+    for cap in LEAGUES.values():
+        path = _rankings_path(cap)
+        if force or not path.exists():
+            path.write_bytes(_get(RANKINGS_URL.format(cap=cap)).content)
+
+
+def _reference_complete() -> bool:
+    return (
+        GAMEMASTER_PATH.exists()
+        and TYPE_CHART_PATH.exists()
+        and CPM_PATH.exists()
+        and all(_rankings_path(cap).exists() for cap in LEAGUES.values())
+    )
+
 
 def ensure_reference() -> None:
     """Download anything missing so the loaders below have data to read."""
-    if not (GAMEMASTER_PATH.exists() and TYPE_CHART_PATH.exists() and CPM_PATH.exists()):
+    if not _reference_complete():
         download_reference()
 
 
@@ -97,6 +121,30 @@ def load_type_chart() -> dict[str, dict[str, float]]:
     ensure_reference()
     raw = json.loads(TYPE_CHART_PATH.read_text())
     return {atk.lower(): {d.lower(): mult for d, mult in row.items()} for atk, row in raw.items()}
+
+
+def _league_cap(league: str) -> int:
+    key = league.lower()
+    if key not in LEAGUES:
+        raise KeyError(f"Unknown league {league!r}; expected one of {sorted(LEAGUES)}")
+    return LEAGUES[key]
+
+
+@functools.lru_cache(maxsize=len(LEAGUES))
+def load_pvp_rankings(league: str) -> list[dict]:
+    """PvPoke 'overall' rankings for a league ('great' | 'ultra' | 'master').
+
+    Entries are sorted by descending score; each has speciesId/speciesName, score,
+    the recommended `moveset`, ideal `stats`, and matchups/counters.
+    """
+    ensure_reference()
+    cap = _league_cap(league)
+    ranked = json.loads(_rankings_path(cap).read_text())
+    return sorted(ranked, key=lambda e: e.get("score", 0), reverse=True)
+
+
+def top_pvp(league: str, n: int = 15) -> list[dict]:
+    return load_pvp_rankings(league)[:n]
 
 
 # --- normalized species table --------------------------------------------
