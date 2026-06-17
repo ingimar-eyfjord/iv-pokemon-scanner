@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 
-from . import collection, cp, ivsolver, refdata, screenshot
+from pathlib import Path
+
+from . import collection, cp, ivsolver, ocr, refdata, screenshot
 
 
 def _print_species(species_id: str) -> None:
@@ -43,6 +45,16 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--cp", type=int, help="CP read from the screenshot")
     p_ins.add_argument("--hp", type=int, help="HP read from the screenshot")
 
+    p_ing = sub.add_parser("ingest", help="OCR + bar-read an appraisal screenshot into a keeper")
+    p_ing.add_argument("appraisal", help="Path to the appraisal screenshot (IV bars + caught info)")
+    p_ing.add_argument("--detail", help="Optional detail screenshot, for CP fallback + moves")
+    p_ing.add_argument("--cp", type=int, help="Override CP (if OCR can't read it)")
+    p_ing.add_argument("--shiny", action="store_true")
+    p_ing.add_argument("--shadow", action="store_true")
+    p_ing.add_argument("--lucky", action="store_true")
+    p_ing.add_argument("--tag", action="append", default=[], help="Add a tag (repeatable)")
+    p_ing.add_argument("--dry-run", action="store_true", help="Show the record without saving")
+
     args = parser.parse_args(argv)
 
     if args.command == "refdata":
@@ -57,6 +69,56 @@ def main(argv: list[str] | None = None) -> int:
         _print_collection()
     elif args.command == "inspect":
         _inspect(args.image, args.species, args.cp, args.hp)
+    elif args.command == "ingest":
+        return _ingest(args)
+    return 0
+
+
+def _ingest(args) -> int:
+    fields = ocr.extract_appraisal(args.appraisal)
+    fields["approx_ivs"] = screenshot.read_iv_bars(args.appraisal)
+    fields.update(shiny=args.shiny, shadow=args.shadow, lucky=args.lucky)
+    if args.tag:
+        fields["tags"] = args.tag
+
+    source = [Path(args.appraisal).name]
+    if args.detail:
+        species_guess = None
+        if fields.get("name"):
+            try:
+                species_guess = collection.normalize_species_id(fields["name"], shadow=args.shadow)
+            except KeyError:
+                pass
+        detail = ocr.extract_detail(args.detail, species_guess)
+        fields.setdefault("cp", detail.get("cp"))
+        if detail.get("fast_move"):
+            fields["fast_move"] = detail["fast_move"]
+        if detail.get("charged_moves"):
+            fields["charged_moves"] = detail["charged_moves"]
+        source.append(Path(args.detail).name)
+    if args.cp:
+        fields["cp"] = args.cp
+    fields["source_images"] = source
+
+    missing = [k for k in ("name", "cp", "hp") if not fields.get(k)]
+    if missing:
+        print(f"Could not read {', '.join(missing)} from the screenshot(s). "
+              f"Pass --detail and/or --cp. Got: { {k: v for k, v in fields.items() if k != 'approx_ivs'} }")
+        return 1
+
+    keeper = collection.resolve_keeper(fields)
+    ivs = f"{keeper.iv_atk}/{keeper.iv_def}/{keeper.iv_hp}"
+    print(f"{keeper.name}  L{keeper.level}  IVs {ivs} ({keeper.iv_pct}%)  CP {keeper.cp}")
+    print(f"  bars read: {fields['approx_ivs']}  | caught {keeper.caught_date} @ {keeper.caught_location}")
+    if keeper.fast_move or keeper.charged_moves:
+        print(f"  moves: {keeper.fast_move} + {', '.join(keeper.charged_moves)}")
+    if keeper.tags:
+        print(f"  tags: {', '.join(keeper.tags)}")
+    if args.dry_run:
+        print("  (dry run — not saved)")
+    else:
+        collection.add_keeper(keeper)
+        print("  saved to collection.")
     return 0
 
 
