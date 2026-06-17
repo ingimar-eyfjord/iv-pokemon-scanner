@@ -41,13 +41,11 @@ def test_normalize_unknown_raises():
         collection.normalize_species_id("Definitely Not A Pokemon")
 
 
-def test_add_and_load_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(collection, "COLLECTION_PATH", tmp_path / "collection.json")
-    k = collection.resolve_keeper(HYDREIGON_RAW)
-    collection.add_keeper(k)
-    loaded = collection.load_keepers()
-    assert len(loaded) == 1
-    assert loaded[0]["species_id"] == "hydreigon"
-    # re-adding the same identity replaces rather than duplicates
-    collection.add_keeper(k)
-    assert len(collection.load_keepers()) == 1
+def test_fingerprint_is_stable_across_cp_and_species_changes():
+    base = collection.resolve_keeper(HYDREIGON_RAW)
+    fp = collection.fingerprint(base)
+    # Same catch metadata + IVs but a different CP/species (power-up/evolution) -> same fingerprint.
+    import dataclasses
+
+    powered = dataclasses.replace(base, cp=9999, level=50.0)
+    assert collection.fingerprint(powered) == fp

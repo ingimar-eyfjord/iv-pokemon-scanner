@@ -1,21 +1,17 @@
 """The personal 'keepers' collection: turn screenshot-read fields into validated records.
 
 A raw read (species name, CP, HP, appraisal-bar IVs, flags) becomes a Keeper with the
-exact level + IVs solved and cross-checked against CP/HP. Records persist to
-data/processed/collection.json.
+exact level + IVs solved and cross-checked against CP/HP. The Keeper is then persisted by
+db.py (SQLite), keyed by its catch fingerprint.
 """
 
 from __future__ import annotations
 
 import functools
-import json
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
 from . import ivsolver
 from .refdata import get_species, load_species
-
-COLLECTION_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "collection.json"
 
 
 @dataclass
@@ -23,6 +19,7 @@ class Keeper:
     species_id: str
     name: str
     types: list[str]
+    family_id: str | None
     cp: int
     hp: int
     level: float
@@ -82,6 +79,7 @@ def resolve_keeper(raw: dict) -> Keeper:
         species_id=species_id,
         name=species["name"],
         types=species["types"],
+        family_id=species.get("family_id"),
         cp=int(raw["cp"]),
         hp=int(raw["hp"]),
         level=sol.level,
@@ -103,24 +101,18 @@ def resolve_keeper(raw: dict) -> Keeper:
     )
 
 
-def load_keepers() -> list[dict]:
-    if not COLLECTION_PATH.exists():
-        return []
-    return json.loads(COLLECTION_PATH.read_text())
+def fingerprint(keeper: "Keeper") -> str:
+    """Stable identity that survives power-ups and evolutions.
 
-
-def save_keepers(keepers: list[dict]) -> None:
-    COLLECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
-    COLLECTION_PATH.write_text(json.dumps(keepers, indent=2))
-
-
-def _dedupe_key(k: dict) -> tuple:
-    return (k["species_id"], k["cp"], k["hp"], k.get("caught_date"))
-
-
-def add_keeper(keeper: Keeper) -> list[dict]:
-    """Append a keeper (replacing any existing record with the same identity) and persist."""
-    keepers = [k for k in load_keepers() if _dedupe_key(k) != _dedupe_key(keeper.to_dict())]
-    keepers.append(keeper.to_dict())
-    save_keepers(keepers)
-    return keepers
+    IVs, caught date, gender, shiny, and evolution family are all fixed at catch, so this
+    tuple uniquely tracks one Pokémon over time. (Location is stored but kept out of the key
+    to avoid OCR drift; CP/level/species change and are deliberately excluded.)
+    """
+    parts = [
+        keeper.caught_date or "?",
+        keeper.family_id or keeper.species_id,
+        f"{keeper.iv_atk}-{keeper.iv_def}-{keeper.iv_hp}",
+        keeper.gender or "?",
+        "shiny" if keeper.shiny else "normal",
+    ]
+    return "|".join(parts)

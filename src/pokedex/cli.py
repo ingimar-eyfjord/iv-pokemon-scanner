@@ -6,7 +6,7 @@ import argparse
 
 from pathlib import Path
 
-from . import collection, cp, ivsolver, ocr, refdata, screenshot
+from . import collection, cp, db, ivsolver, ocr, refdata, screenshot
 from .analytics import pvp
 
 
@@ -121,13 +121,15 @@ def _ingest(args) -> int:
     if args.dry_run:
         print("  (dry run — not saved)")
     else:
-        collection.add_keeper(keeper)
-        print("  saved to collection.")
+        result = db.record_keeper(keeper)
+        print(f"  {result['status']} (fingerprint {result['fingerprint']})")
+        for flag in result["flags"]:
+            print(f"  ⚠ {flag}")
     return 0
 
 
 def _print_score() -> None:
-    keepers = collection.load_keepers()
+    keepers = db.current_collection()
     if not keepers:
         print("No keepers yet. Ingest some screenshots first.")
         return
@@ -180,7 +182,7 @@ def _inspect(image: str, species: str | None, cp_val: int | None, hp_val: int | 
 
 
 def _print_collection() -> None:
-    keepers = collection.load_keepers()
+    keepers = db.current_collection()
     if not keepers:
         print("No keepers yet. Drop appraisal screenshots and ingest them first.")
         return
