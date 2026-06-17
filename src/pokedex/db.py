@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS snapshots (
     shadow INTEGER DEFAULT 0,
     source_images TEXT
 );
+CREATE TABLE IF NOT EXISTS roster (
+    species_id TEXT, name TEXT, cp INTEGER, scanned_at TEXT
+);
 """
 
 
@@ -173,6 +176,23 @@ def current_collection(conn: sqlite3.Connection | None = None) -> list[dict]:
             """
         ).fetchall()
         return [_row_to_current(r) for r in rows]
+    finally:
+        if own:
+            conn.close()
+
+
+def replace_roster(entries: list[dict], conn: sqlite3.Connection | None = None) -> None:
+    """Replace the stored roster census with a fresh scan."""
+    own = conn is None
+    conn = conn or connect()
+    try:
+        ts = _now()
+        conn.execute("DELETE FROM roster")
+        conn.executemany(
+            "INSERT INTO roster (species_id, name, cp, scanned_at) VALUES (?,?,?,?)",
+            [(e["species_id"], e["name"], e["cp"], ts) for e in entries],
+        )
+        conn.commit()
     finally:
         if own:
             conn.close()

@@ -6,10 +6,11 @@ import argparse
 
 from pathlib import Path
 
-from . import collection, coordinator, cp, db, ivsolver, ocr, refdata, screenshot
+from . import collection, coordinator, cp, db, ivsolver, ocr, refdata, roster, screenshot
 from .analytics import pvp
 
 DETAILS_DIR = "data/raw/details"
+ROSTER_DIR = "data/raw/roster"
 
 
 def _print_species(species_id: str) -> None:
@@ -53,6 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     p_batch.add_argument("folder", nargs="?", default=DETAILS_DIR, help=f"Folder (default: {DETAILS_DIR})")
     p_batch.add_argument("--dry-run", action="store_true", help="Resolve and report without saving")
 
+    p_roster = sub.add_parser("roster", help="OCR box-grid screenshots into a (species, CP) census")
+    p_roster.add_argument("folder", nargs="?", default=ROSTER_DIR, help=f"Folder (default: {ROSTER_DIR})")
+    p_roster.add_argument("--top", type=int, default=12, help="How many most-common species to show")
+
     p_ing = sub.add_parser("ingest", help="OCR + bar-read an appraisal screenshot into a keeper")
     p_ing.add_argument("appraisal", help="Path to the appraisal screenshot (IV bars + caught info)")
     p_ing.add_argument("--detail", help="Optional detail screenshot, for CP fallback + moves")
@@ -83,6 +88,33 @@ def main(argv: list[str] | None = None) -> int:
         return _ingest(args)
     elif args.command == "batch":
         return _batch(args)
+    elif args.command == "roster":
+        return _roster(args)
+    return 0
+
+
+def _roster(args) -> int:
+    from collections import Counter
+
+    entries = roster.scan_folder(args.folder)
+    if not entries:
+        print(f"No grid screenshots found in {args.folder}/")
+        return 0
+    db.replace_roster(entries)
+    captured = {(k["species_id"], k["cp"]) for k in db.current_collection()}
+    have = sum(1 for e in entries if (e["species_id"], e["cp"]) in captured)
+    counts = Counter(e["name"] for e in entries)
+
+    print(f"Roster census from {args.folder}/: {len(entries)} unique (species, CP) entries "
+          f"(deduped across overlapping screenshots).")
+    print(f"Detail-captured so far: {have}/{len(entries)}.\n")
+    print(f"Most common species:")
+    for name, n in counts.most_common(args.top):
+        print(f"  {n:3}×  {name}")
+    print(f"\nTop CP:")
+    for e in entries[:10]:
+        mark = "✓" if (e["species_id"], e["cp"]) in captured else " "
+        print(f"  {mark} CP{e['cp']:<5} {e['name']}")
     return 0
 
 
