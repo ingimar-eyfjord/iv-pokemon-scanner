@@ -62,7 +62,7 @@ def _print_collection() -> None:
     print(f"  {'-'*22} {'-'*4}  {'-'*9} {'-'*4}  {'-'*5}  {'-'*12}")
     for k in sorted(keepers, key=lambda x: x["iv_pct"], reverse=True):
         ivs = f"{k['iv_atk']}/{k['iv_def']}/{k['iv_hp']}"
-        name = k["name"] + (" ✦" if k.get("shadow") else "")
+        name = k["name"] + (" ✨" if k.get("shiny") else "") + (" ✦" if k.get("shadow") else "")
         print(f"  {name:22} {k['level']:>4}  {ivs:>9} {k['iv_pct']:>3}%  {k['cp']:>5}  {', '.join(k.get('tags', []))}")
 
 

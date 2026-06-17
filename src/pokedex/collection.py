@@ -32,6 +32,7 @@ class Keeper:
     iv_pct: int
     shadow: bool = False
     lucky: bool = False
+    shiny: bool = False
     gender: str | None = None
     fast_move: str | None = None
     charged_moves: list[str] = field(default_factory=list)
@@ -90,6 +91,7 @@ def resolve_keeper(raw: dict) -> Keeper:
         iv_pct=sol.iv_pct,
         shadow=shadow,
         lucky=bool(raw.get("lucky", False)),
+        shiny=bool(raw.get("shiny", False)),
         gender=raw.get("gender"),
         fast_move=raw.get("fast_move"),
         charged_moves=list(raw.get("charged_moves", [])),
