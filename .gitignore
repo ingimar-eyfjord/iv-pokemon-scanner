@@ -15,3 +15,9 @@ data/raw/
 # Derived data + generated site
 data/processed/
 output/
+
+# Next.js dashboard
+web/node_modules/
+web/.next/
+web/out/
+web/public/data/        # personal exported collection — do not commit

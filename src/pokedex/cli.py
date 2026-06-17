@@ -7,7 +7,9 @@ import argparse
 from pathlib import Path
 
 from . import collection, coordinator, cp, db, ivsolver, ocr, reconcile, refdata, roster, screenshot
-from .analytics import pvp
+from .analytics import evaluate, pvp
+
+EXPORT_PATH = "web/public/data/keepers.json"
 
 DETAILS_DIR = "data/raw/details"
 ROSTER_DIR = "data/raw/roster"
@@ -43,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("collection", help="List the keepers stored in data/processed/collection.json")
     sub.add_parser("score", help="PvP verdict for each keeper: IV rank per league + species meta")
+
+    p_exp = sub.add_parser("export", help="Evaluate the collection and write the dashboard JSON")
+    p_exp.add_argument("--out", default=EXPORT_PATH, help=f"Output path (default: {EXPORT_PATH})")
 
     p_ins = sub.add_parser("inspect", help="Show what the bar reader extracts from an appraisal screenshot")
     p_ins.add_argument("image", help="Path to the appraisal screenshot")
@@ -82,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
         _print_collection()
     elif args.command == "score":
         _print_score()
+    elif args.command == "export":
+        return _export(args)
     elif args.command == "inspect":
         _inspect(args.image, args.species, args.cp, args.hp)
     elif args.command == "ingest":
@@ -214,6 +221,25 @@ def _ingest(args) -> int:
         print(f"  {result['status']} (fingerprint {result['fingerprint']})")
         for flag in result["flags"]:
             print(f"  ⚠ {flag}")
+    return 0
+
+
+def _export(args) -> int:
+    import json
+    from datetime import datetime
+    from pathlib import Path
+
+    keepers = db.current_collection()
+    if not keepers:
+        print("No keepers to export.")
+        return 0
+    evaluated = evaluate.evaluate_collection(keepers)
+    payload = {"generated_at": datetime.now().isoformat(timespec="seconds"),
+               "count": len(evaluated), "keepers": evaluated}
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2))
+    print(f"Exported {len(evaluated)} evaluated keepers → {out}")
     return 0
 
 
