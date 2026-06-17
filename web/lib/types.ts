@@ -46,8 +46,27 @@ export interface Keeper {
   eval: KeeperEval;
 }
 
+export interface RosterEntry {
+  species_id: string;
+  name: string;
+  cp: number;
+  types: string[];
+  favorite: boolean;
+  shadow: boolean;
+  captured: boolean;
+  pokemon_id: number | null;
+}
+
+export interface Worklist {
+  needs_appraisal: RosterEntry[];
+  needs_moveset: { name: string; pokemon_id: number }[];
+}
+
 export interface Dataset {
   generated_at: string;
   count: number;
+  owned: number;
   keepers: Keeper[];
+  roster: RosterEntry[];
+  worklist: Worklist;
 }

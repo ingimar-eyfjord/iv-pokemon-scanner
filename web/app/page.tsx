@@ -28,5 +28,5 @@ export default async function Home() {
     );
   }
 
-  return <Dashboard keepers={data.keepers} generatedAt={data.generated_at} />;
+  return <Dashboard data={data} />;
 }

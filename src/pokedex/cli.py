@@ -229,17 +229,48 @@ def _export(args) -> int:
     from datetime import datetime
     from pathlib import Path
 
-    keepers = db.current_collection()
-    if not keepers:
-        print("No keepers to export.")
-        return 0
-    evaluated = evaluate.evaluate_collection(keepers)
-    payload = {"generated_at": datetime.now().isoformat(timespec="seconds"),
-               "count": len(evaluated), "keepers": evaluated}
+    conn = db.connect()
+    keepers = db.current_collection(conn)
+    evaluated = evaluate.evaluate_collection(keepers) if keepers else []
+    captured = {(k["species_id"], k["cp"]): k["pokemon_id"] for k in keepers}
+    species = refdata.load_species()
+
+    roster = []
+    scan_ids = db.recent_scan_ids(1, conn)
+    if scan_ids:
+        for c in db.scan_cells(scan_ids[0], conn):
+            key = (c["species_id"], c["cp"])
+            roster.append({
+                "species_id": c["species_id"],
+                "name": c["name"],
+                "cp": c["cp"],
+                "types": species.get(c["species_id"], {}).get("types", []),
+                "favorite": bool(c["favorite"]),
+                "shadow": bool(c["shadow"]),
+                "captured": key in captured,
+                "pokemon_id": captured.get(key),
+            })
+    roster.sort(key=lambda r: -r["cp"])
+
+    worklist = {
+        "needs_appraisal": [r for r in roster if not r["captured"]],
+        "needs_moveset": [{"name": k["name"], "pokemon_id": k["pokemon_id"]}
+                          for k in keepers if not k["fast_move"]],
+    }
+    payload = {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "count": len(evaluated),
+        "owned": len(roster),
+        "keepers": evaluated,
+        "roster": roster,
+        "worklist": worklist,
+    }
+    conn.close()
+
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2))
-    print(f"Exported {len(evaluated)} evaluated keepers → {out}")
+    print(f"Exported {len(evaluated)} evaluated keepers + {len(roster)} roster entries → {out}")
     return 0
 
 

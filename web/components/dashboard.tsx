@@ -1,105 +1,74 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { Keeper } from "@/lib/types";
-import { KeeperCard } from "@/components/keeper-card";
+import { useState } from "react";
+import type { Dataset, Keeper } from "@/lib/types";
+import { PvpView } from "@/components/pvp-view";
+import { IndexTable } from "@/components/index-table";
+import { WorklistView } from "@/components/worklist-view";
 import { KeeperDetail } from "@/components/keeper-detail";
-import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-type SortKey = "priority" | "iv" | "cp" | "name";
+function Pending({ concern }: { concern: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-24 text-center">
+      <p className="font-display text-xl font-semibold">{concern} scoring is coming</p>
+      <p className="max-w-md text-sm text-muted-foreground">
+        The eval pipeline is wired for it — once the {concern.toLowerCase()} analytics (DPS/TDO, bulk)
+        land, each Pokémon&apos;s {concern.toLowerCase()} grade fills in here and on the cards.
+      </p>
+    </div>
+  );
+}
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "priority", label: "Importance" },
-  { key: "iv", label: "IV %" },
-  { key: "cp", label: "CP" },
-  { key: "name", label: "Name" },
-];
-
-const COMPARATORS: Record<SortKey, (a: Keeper, b: Keeper) => number> = {
-  priority: (a, b) => b.eval.priority - a.eval.priority,
-  iv: (a, b) => b.iv_pct - a.iv_pct,
-  cp: (a, b) => b.cp - a.cp,
-  name: (a, b) => a.name.localeCompare(b.name),
-};
-
-export function Dashboard({ keepers, generatedAt }: { keepers: Keeper[]; generatedAt: string }) {
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("priority");
+export function Dashboard({ data }: { data: Dataset }) {
   const [selected, setSelected] = useState<Keeper | null>(null);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = keepers.filter(
-      (k) =>
-        !q ||
-        k.name.toLowerCase().includes(q) ||
-        k.types.some((t) => t.includes(q)) ||
-        k.tags.some((t) => t.toLowerCase().includes(q)),
-    );
-    return [...list].sort(COMPARATORS[sort]);
-  }, [keepers, query, sort]);
-
-  const standouts = keepers.filter((k) => k.eval.priority >= 92).length;
-  const top = [...keepers].sort(COMPARATORS.priority)[0];
+  const byId = new Map(data.keepers.map((k) => [k.pokemon_id, k]));
+  const selectId = (id: number) => {
+    const k = byId.get(id);
+    if (k) setSelected(k);
+  };
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
-      <header className="mb-8">
+      <header className="mb-7">
         <p className="font-mono text-xs uppercase tracking-[0.3em] text-primary">Trainer&apos;s Dossier</p>
         <h1 className="mt-1 font-display text-4xl font-bold tracking-tight sm:text-5xl">
           My Pokémon, ranked.
         </h1>
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-xs text-muted-foreground">
-          <span>{keepers.length} keepers</span>
-          <span className="text-primary">{standouts} standouts</span>
-          <span>exported {generatedAt.replace("T", " ")}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5">PvP scored · raids/gyms pending</span>
+          <span>{data.owned} owned</span>
+          <span className="text-primary">{data.count} evaluated</span>
+          <span>{data.worklist.needs_appraisal.length} need appraisal</span>
+          <span>exported {data.generated_at.replace("T", " ")}</span>
         </div>
       </header>
 
-      {top && (
-        <button
-          onClick={() => setSelected(top)}
-          className="mb-6 flex w-full items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-5 py-3 text-left transition-colors hover:bg-primary/10"
-        >
-          <span className="font-mono text-[10px] uppercase tracking-wider text-primary">Top priority</span>
-          <span className="font-display text-lg font-semibold">{top.name}</span>
-          <span className="truncate text-sm text-muted-foreground">{top.eval.verdict.split(" · ")[0]}</span>
-          <span className="ml-auto font-mono text-sm text-primary">{top.eval.priority}</span>
-        </button>
-      )}
+      <Tabs defaultValue="index">
+        <TabsList className="mb-6">
+          <TabsTrigger value="index">Index</TabsTrigger>
+          <TabsTrigger value="pvp">PvP</TabsTrigger>
+          <TabsTrigger value="raids">Raids</TabsTrigger>
+          <TabsTrigger value="gyms">Gyms</TabsTrigger>
+          <TabsTrigger value="worklist">Worklist</TabsTrigger>
+        </TabsList>
 
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Input
-          placeholder="Search name, type, tag…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="sm:max-w-xs"
-        />
-        <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-1">
-          {SORTS.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => setSort(s.key)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                sort === s.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((k) => (
-          <KeeperCard key={k.pokemon_id} keeper={k} onSelect={() => setSelected(k)} />
-        ))}
-      </div>
-      {shown.length === 0 && (
-        <p className="py-16 text-center text-muted-foreground">No keepers match “{query}”.</p>
-      )}
+        <TabsContent value="index">
+          <IndexTable roster={data.roster} onSelectId={selectId} />
+        </TabsContent>
+        <TabsContent value="pvp">
+          <PvpView keepers={data.keepers} onSelect={setSelected} />
+        </TabsContent>
+        <TabsContent value="raids">
+          <Pending concern="Raids" />
+        </TabsContent>
+        <TabsContent value="gyms">
+          <Pending concern="Gyms" />
+        </TabsContent>
+        <TabsContent value="worklist">
+          <WorklistView worklist={data.worklist} onSelectId={selectId} />
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
         <DialogContent className="max-w-2xl">
