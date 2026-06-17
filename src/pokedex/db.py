@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS pokemon (
     gender TEXT,
     shiny INTEGER DEFAULT 0,
     lucky INTEGER DEFAULT 0,
+    tags TEXT,
     family_id TEXT,
     first_species_id TEXT,
     created_at TEXT
@@ -41,7 +42,6 @@ CREATE TABLE IF NOT EXISTS snapshots (
     cp INTEGER, hp INTEGER, level REAL,
     fast_move TEXT, charged_moves TEXT,
     shadow INTEGER DEFAULT 0,
-    tags TEXT,
     source_images TEXT
 );
 """
@@ -64,11 +64,23 @@ def _insert_snapshot(conn: sqlite3.Connection, pokemon_id: int, k: Keeper) -> No
     conn.execute(
         """INSERT INTO snapshots
            (pokemon_id, observed_at, species_id, name, types, cp, hp, level,
-            fast_move, charged_moves, shadow, tags, source_images)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            fast_move, charged_moves, shadow, source_images)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (pokemon_id, _now(), k.species_id, k.name, json.dumps(k.types), k.cp, k.hp, k.level,
-         k.fast_move, json.dumps(k.charged_moves), int(k.shadow), json.dumps(k.tags),
-         json.dumps(k.source_images)),
+         k.fast_move, json.dumps(k.charged_moves), int(k.shadow), json.dumps(k.source_images)),
+    )
+
+
+def _merge_attributes(conn: sqlite3.Connection, pokemon_id: int, k: Keeper) -> None:
+    """Keep manually-provided attributes when a later (e.g. batch) observation lacks them:
+    shiny/lucky only ever turn on, gender/tags fill in but are never wiped."""
+    row = conn.execute("SELECT shiny, lucky, gender, tags FROM pokemon WHERE id=?",
+                       (pokemon_id,)).fetchone()
+    tags = json.dumps(k.tags) if k.tags else row["tags"]
+    conn.execute(
+        "UPDATE pokemon SET shiny=?, lucky=?, gender=?, tags=? WHERE id=?",
+        (int(bool(row["shiny"]) or k.shiny), int(bool(row["lucky"]) or k.lucky),
+         k.gender or row["gender"], tags, pokemon_id),
     )
 
 
@@ -85,11 +97,11 @@ def record_keeper(keeper: Keeper, conn: sqlite3.Connection | None = None) -> dic
             cur = conn.execute(
                 """INSERT INTO pokemon
                    (fingerprint, caught_date, caught_location, iv_atk, iv_def, iv_hp,
-                    gender, shiny, lucky, family_id, first_species_id, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    gender, shiny, lucky, tags, family_id, first_species_id, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (fp, keeper.caught_date, keeper.caught_location, keeper.iv_atk, keeper.iv_def,
                  keeper.iv_hp, keeper.gender, int(keeper.shiny), int(keeper.lucky),
-                 keeper.family_id, keeper.species_id, _now()),
+                 json.dumps(keeper.tags), keeper.family_id, keeper.species_id, _now()),
             )
             _insert_snapshot(conn, cur.lastrowid, keeper)
             status = "new"
@@ -100,17 +112,19 @@ def record_keeper(keeper: Keeper, conn: sqlite3.Connection | None = None) -> dic
                 "SELECT * FROM snapshots WHERE pokemon_id=? ORDER BY id DESC LIMIT 1",
                 (pokemon_id,),
             ).fetchone()
-            if latest and latest["species_id"] == keeper.species_id and latest["cp"] == keeper.cp:
-                status = "unchanged"
-            elif latest and keeper.species_id == latest["species_id"] and keeper.cp < latest["cp"]:
+            if latest and keeper.species_id == latest["species_id"] and keeper.cp < latest["cp"]:
                 status = "flagged"
                 flags.append(
                     f"CP {keeper.cp} is below the previous {latest['cp']} for the same species — "
                     "CP never drops from a power-up, so this is likely a different individual "
                     "(event duplicate sharing the fingerprint). Not merged; needs review."
                 )
+            elif latest and latest["species_id"] == keeper.species_id and latest["cp"] == keeper.cp:
+                _merge_attributes(conn, pokemon_id, keeper)
+                status = "unchanged"
             else:
                 _insert_snapshot(conn, pokemon_id, keeper)
+                _merge_attributes(conn, pokemon_id, keeper)
                 status = "updated"
         conn.commit()
         return {"pokemon_id": pokemon_id, "status": status, "flags": flags, "fingerprint": fp}
@@ -150,9 +164,9 @@ def current_collection(conn: sqlite3.Connection | None = None) -> list[dict]:
     try:
         rows = conn.execute(
             """SELECT p.id AS pokemon_id, p.caught_date, p.caught_location, p.iv_atk, p.iv_def,
-                      p.iv_hp, p.gender, p.shiny, p.lucky,
+                      p.iv_hp, p.gender, p.shiny, p.lucky, p.tags,
                       s.species_id, s.name, s.types, s.cp, s.hp, s.level, s.fast_move,
-                      s.charged_moves, s.shadow, s.tags
+                      s.charged_moves, s.shadow
                FROM pokemon p
                JOIN snapshots s ON s.id = (
                    SELECT id FROM snapshots WHERE pokemon_id = p.id ORDER BY id DESC LIMIT 1)

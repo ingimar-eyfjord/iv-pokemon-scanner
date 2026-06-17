@@ -26,17 +26,32 @@ def recognize(image_path: str | Path) -> list[tuple[str, float, tuple]]:
     return ocrmac.OCR(str(image_path)).recognize()
 
 
+def texts(image_path: str | Path) -> list[str]:
+    """Just the recognized text fragments."""
+    return [t for t, _conf, _bbox in recognize(image_path)]
+
+
+def classify(fragments: list[str]) -> str:
+    """Best guess at a screenshot's type from its OCR text: appraisal | detail | roster | unknown."""
+    joined = " ".join(fragments)
+    low = joined.lower()
+    if _CAUGHT_RE.search(joined) or ("attack" in low and "defense" in low and "hp" in low):
+        return "appraisal"
+    if any(w in low for w in ("stardust", "power up", "candy", "new attack")):
+        return "detail"
+    cp_count = len(re.findall(r"\bCP\s*\d", joined, re.IGNORECASE)) + len(re.findall(r"\b\d{3,4}\b", joined))
+    if cp_count >= 6:
+        return "roster"
+    return "unknown"
+
+
 def _iso_date(mdy: str) -> str:
     m, d, y = (int(x) for x in mdy.split("/"))
     return f"{y:04d}-{m:02d}-{d:02d}"
 
 
-def extract_appraisal(image_path: str | Path) -> dict:
-    """Parse name, cp, hp, caught_date, caught_location from an appraisal screenshot.
-
-    Returns the fields it can find; missing ones are omitted so the caller can flag them.
-    """
-    fragments = [t for t, _conf, _bbox in recognize(image_path)]
+def parse_appraisal(fragments: list[str]) -> dict:
+    """Parse name, cp, hp, caught_date, caught_location from appraisal OCR fragments."""
     joined = " ".join(fragments)
     out: dict = {}
 
@@ -53,15 +68,15 @@ def extract_appraisal(image_path: str | Path) -> dict:
     return out
 
 
-def extract_detail(image_path: str | Path, species_id: str | None = None) -> dict:
-    """Parse CP and moves from a detail screenshot.
+def extract_appraisal(image_path: str | Path) -> dict:
+    """Parse name, cp, hp, caught_date, caught_location from an appraisal screenshot."""
+    return parse_appraisal(texts(image_path))
 
-    Moves are recognized by matching OCR fragments against the gamemaster move names; if
-    species_id is given, each is classified as the species' fast vs charged move.
-    """
+
+def parse_detail(fragments: list[str], species_id: str | None = None) -> dict:
+    """Parse CP and moves from detail-screenshot OCR fragments."""
     from .refdata import get_species, load_moves
 
-    fragments = [t for t, _conf, _bbox in recognize(image_path)]
     joined = " ".join(fragments)
     out: dict = {}
 
@@ -87,3 +102,8 @@ def extract_detail(image_path: str | Path, species_id: str | None = None) -> dic
         out["moves"] = [name for name, _ in matched]
 
     return out
+
+
+def extract_detail(image_path: str | Path, species_id: str | None = None) -> dict:
+    """Parse CP and moves from a detail screenshot."""
+    return parse_detail(texts(image_path), species_id)

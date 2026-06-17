@@ -6,8 +6,10 @@ import argparse
 
 from pathlib import Path
 
-from . import collection, cp, db, ivsolver, ocr, refdata, screenshot
+from . import collection, coordinator, cp, db, ivsolver, ocr, refdata, screenshot
 from .analytics import pvp
+
+DETAILS_DIR = "data/raw/details"
 
 
 def _print_species(species_id: str) -> None:
@@ -47,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--cp", type=int, help="CP read from the screenshot")
     p_ins.add_argument("--hp", type=int, help="HP read from the screenshot")
 
+    p_batch = sub.add_parser("batch", help="Ingest a whole folder of detail/appraisal screenshots")
+    p_batch.add_argument("folder", nargs="?", default=DETAILS_DIR, help=f"Folder (default: {DETAILS_DIR})")
+    p_batch.add_argument("--dry-run", action="store_true", help="Resolve and report without saving")
+
     p_ing = sub.add_parser("ingest", help="OCR + bar-read an appraisal screenshot into a keeper")
     p_ing.add_argument("appraisal", help="Path to the appraisal screenshot (IV bars + caught info)")
     p_ing.add_argument("--detail", help="Optional detail screenshot, for CP fallback + moves")
@@ -75,6 +81,29 @@ def main(argv: list[str] | None = None) -> int:
         _inspect(args.image, args.species, args.cp, args.hp)
     elif args.command == "ingest":
         return _ingest(args)
+    elif args.command == "batch":
+        return _batch(args)
+    return 0
+
+
+def _batch(args) -> int:
+    results = coordinator.ingest_folder(args.folder, dry_run=args.dry_run)
+    if not results:
+        print(f"No screenshots found in {args.folder}/")
+        return 0
+    saved = sum(1 for r in results if r.get("status") in ("new", "updated"))
+    review = [r for r in results if r["status"] == "review" or r.get("status") == "error"]
+    for r in results:
+        if r.get("keeper"):
+            k = r["keeper"]
+            print(f"  [{r['status']:9}] {k.name:12} {k.iv_atk}/{k.iv_def}/{k.iv_hp} ({k.iv_pct}%) "
+                  f"CP{k.cp}  <- {', '.join(r['images'])}")
+            for flag in r.get("flags", []):
+                print(f"      ⚠ {flag}")
+        else:
+            print(f"  [{r['status']:9}] {', '.join(r['images'])}  — {r['reason']}")
+    print(f"\n{len(results)} group(s): {saved} saved/updated, {len(review)} need review."
+          + ("  (dry run — nothing saved)" if args.dry_run else ""))
     return 0
 
 

@@ -104,15 +104,16 @@ def resolve_keeper(raw: dict) -> Keeper:
 def fingerprint(keeper: "Keeper") -> str:
     """Stable identity that survives power-ups and evolutions.
 
-    IVs, caught date, gender, shiny, and evolution family are all fixed at catch, so this
-    tuple uniquely tracks one Pokémon over time. (Location is stored but kept out of the key
-    to avoid OCR drift; CP/level/species change and are deliberately excluded.)
+    Caught date, evolution family, and IVs are all fixed at catch and all readable from the
+    screenshots (caught sentence, species, appraisal bars), so this tuple tracks one Pokémon
+    over time and is identical whether entered by hand or by the batch OCR. Gender/shiny are
+    deliberately excluded — they aren't OCR-readable, so including them would split a batch
+    record from its manual twin. CP/level/species change and are excluded too. (Same-day,
+    same-family, identical-IV catches collide; those are rare and get flagged for review.)
     """
     parts = [
         keeper.caught_date or "?",
         keeper.family_id or keeper.species_id,
         f"{keeper.iv_atk}-{keeper.iv_def}-{keeper.iv_hp}",
-        keeper.gender or "?",
-        "shiny" if keeper.shiny else "normal",
     ]
     return "|".join(parts)
