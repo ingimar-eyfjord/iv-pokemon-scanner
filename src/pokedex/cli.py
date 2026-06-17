@@ -7,6 +7,7 @@ import argparse
 from pathlib import Path
 
 from . import collection, cp, ivsolver, ocr, refdata, screenshot
+from .analytics import pvp
 
 
 def _print_species(species_id: str) -> None:
@@ -38,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pvp.add_argument("--top", type=int, default=15, help="How many to show (default: 15)")
 
     sub.add_parser("collection", help="List the keepers stored in data/processed/collection.json")
+    sub.add_parser("score", help="PvP verdict for each keeper: IV rank per league + species meta")
 
     p_ins = sub.add_parser("inspect", help="Show what the bar reader extracts from an appraisal screenshot")
     p_ins.add_argument("image", help="Path to the appraisal screenshot")
@@ -67,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
         _print_pvp(args.league, args.top)
     elif args.command == "collection":
         _print_collection()
+    elif args.command == "score":
+        _print_score()
     elif args.command == "inspect":
         _inspect(args.image, args.species, args.cp, args.hp)
     elif args.command == "ingest":
@@ -120,6 +124,35 @@ def _ingest(args) -> int:
         collection.add_keeper(keeper)
         print("  saved to collection.")
     return 0
+
+
+def _print_score() -> None:
+    keepers = collection.load_keepers()
+    if not keepers:
+        print("No keepers yet. Ingest some screenshots first.")
+        return
+
+    def best_meta(k: dict) -> float:
+        scored = k["_scored"]
+        metas = [v["meta"]["score"] for v in scored.values() if v["meta"]]
+        return max(metas) if metas else -1.0
+
+    for k in keepers:
+        k["_scored"] = pvp.score_keeper(k["species_id"], (k["iv_atk"], k["iv_def"], k["iv_hp"]))
+
+    print("PvP verdict per keeper (species meta from PvPoke; your IV rank within the species):\n")
+    for k in sorted(keepers, key=best_meta, reverse=True):
+        ivs = f"{k['iv_atk']}/{k['iv_def']}/{k['iv_hp']}"
+        print(f"{k['name']}  IVs {ivs} ({k['iv_pct']}%)")
+        print(f"   {'league':7} {'species meta':18} {'your IV rank':20} build")
+        for league in ("great", "ultra", "master"):
+            v = k["_scored"][league]
+            meta = v["meta"]
+            meta_str = f"#{meta['rank']} score {meta['score']}" if meta else "—"
+            iv = v["iv"]
+            iv_str = f"#{iv['rank']}/{iv['of']} ({iv['pct_of_best']}%)"
+            print(f"   {league:7} {meta_str:18} {iv_str:20} L{iv['level']} · CP{iv['cp']}")
+        print()
 
 
 def _inspect(image: str, species: str | None, cp_val: int | None, hp_val: int | None) -> None:
