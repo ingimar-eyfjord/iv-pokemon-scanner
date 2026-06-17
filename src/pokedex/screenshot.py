@@ -58,9 +58,27 @@ def locate_iv_bars(track: np.ndarray) -> list[int]:
             bands[-1].append(y)
         else:
             bands.append([y])
-    if len(bands) != 3:
-        raise ValueError(f"Expected 3 appraisal IV bars, found {len(bands)}.")
-    return [g[len(g) // 2] for g in bands]
+    centers = [g[len(g) // 2] for g in bands]
+    return _pick_bar_triple(centers, H)
+
+
+def _pick_bar_triple(centers: list[int], height: int) -> list[int]:
+    """The 3 IV bars are evenly spaced (~0.044*H apart); tag pills and other bar-like rows
+    are not. Pick the triple with the most even spacing in the expected range."""
+    lo, hi = 0.03 * height, 0.06 * height
+    best = None
+    for i in range(len(centers)):
+        for j in range(i + 1, len(centers)):
+            for k in range(j + 1, len(centers)):
+                g1, g2 = centers[j] - centers[i], centers[k] - centers[j]
+                if lo <= g1 <= hi and lo <= g2 <= hi:
+                    # most even spacing wins; ties break toward the lowest (bottom-anchored) triple
+                    score = (abs(g1 - g2), -centers[k])
+                    if best is None or score < best[0]:
+                        best = (score, [centers[i], centers[j], centers[k]])
+    if best is None:
+        raise ValueError(f"Could not find 3 evenly-spaced IV bars (candidate rows: {centers}).")
+    return best[1]
 
 
 _STAT_NAMES = ("Attack", "Defense", "HP")
