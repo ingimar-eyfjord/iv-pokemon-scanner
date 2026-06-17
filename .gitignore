@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Cached reference data (re-downloadable from PvPoke)
+data/reference/
+
+# Personal collection exports — do not commit
+data/raw/
+
+# Derived data + generated site
+data/processed/
+output/
