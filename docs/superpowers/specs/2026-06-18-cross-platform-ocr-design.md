@@ -141,3 +141,29 @@ single thing pinning capture to the Mac. We want:
 Read this spec, then invoke the `writing-plans` skill to turn §4–§8 into a step-by-step
 implementation plan (likely sequenced as the build order in §8, possibly split across a couple of
 plans). The brainstorming for this design is complete and approved; do not re-brainstorm.
+
+Plan 1 is written: `docs/superpowers/plans/2026-06-18-ocr-backend-abstraction.md`.
+
+## 10. Spike findings (2026-06-18) — validated on real hardware
+
+A spike on the Windows GTX 1050 (Docker → WSL2 → GPU, confirmed working) benchmarked engines on
+20 then 50 real screenshots, scored for correctness via the IV-solver oracle:
+
+| Engine / res | speed (s/img) | solve % (appraisals) | species % | notes |
+|---|---|---|---|---|
+| Apple Vision (Mac ANE) | 3.11 | 92 | 100 | reference; **no gain from downscaling** (got slower) |
+| **RapidOCR GPU full** | 0.83 | 88 | 100 | near-parity correctness, 3–4× faster |
+| **RapidOCR GPU half** | **0.59** | 88 | 100 | **sweet spot** — same accuracy, ~5× faster than Mac |
+| RapidOCR CPU full | 2.41 | — | — | GPU gives ~2.9× over CPU |
+| EasyOCR GPU full | 2.97 | 0 | 0 | **rejected** — its text doesn't feed our parsers |
+| EasyOCR GPU half | 1.02 | 4 | 4 | rejected |
+
+**Decisions locked by the spike:**
+- **Engine = RapidOCR** (PP-OCR via onnxruntime). Drop EasyOCR entirely (kept only as the spike's
+  reliable speed stand-in; 0% species through our parsers). PaddleOCR remains optional/future, but
+  RapidOCR already meets the bar, so plan 1 ships RapidOCR only.
+- **Downscaling is engine-specific:** worth it for RapidOCR (free speed, no accuracy loss), useless
+  for Apple Vision. The `bench`/preprocessing should make it a per-backend option, default off.
+- **The GTX 1050 + RapidOCR beats the Mac ~5×** at equal accuracy → Windows is the OCR workhorse for
+  bulk jobs (video ingestion); Apple Vision stays the Mac-native path.
+- A tiny parser tweak could close RapidOCR's HP 96→100% / solve 88→92% gap (1–2 misses).
