@@ -90,10 +90,9 @@ def _match_species(fragments: list[str]) -> tuple[str | None, str | None, str | 
 
 
 def recognize(image_path: str | Path) -> list[tuple[str, float, tuple]]:
-    """Return (text, confidence, bbox) fragments from Apple Vision OCR."""
-    from ocrmac import ocrmac
-
-    return ocrmac.OCR(str(image_path)).recognize()
+    """Return (text, confidence, bbox) fragments from the selected OCR backend."""
+    from .ocr_backends import select_backend
+    return select_backend().recognize(image_path)
 
 
 def texts(image_path: str | Path) -> list[str]:
