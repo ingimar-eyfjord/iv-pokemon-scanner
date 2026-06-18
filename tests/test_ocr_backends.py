@@ -1,5 +1,10 @@
+import sys
+from pathlib import Path
+
 import pytest
-from pokedex import ocr_backends as ob
+from pokedex import ocr, ocr_backends as ob
+
+FIXTURE = Path(__file__).parent / "fixtures" / "appraisal_sample.png"
 
 
 class _Fake:
@@ -44,3 +49,22 @@ def test_ocr_recognize_delegates_to_selected_backend(monkeypatch):
     monkeypatch.setenv("POKEDEX_OCR_BACKEND", "rapidocr")
     assert ocr.recognize("anything.png") == [("CP1234", 0.99, ())]
     assert ocr.texts("anything.png") == ["CP1234"]
+
+
+# ---------------------------------------------------------------------------
+# Real-engine integration tests — gated by platform + installed engine
+# ---------------------------------------------------------------------------
+
+@pytest.mark.skipif(not FIXTURE.exists(), reason="fixture image not generated")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision is macOS-only")
+def test_apple_vision_reads_cp():
+    pytest.importorskip("ocrmac")
+    frags = [t for t, _c, _b in ob.AppleVisionBackend().recognize(FIXTURE)]
+    assert ocr.parse_appraisal(frags).get("cp") == 1500
+
+
+@pytest.mark.skipif(not FIXTURE.exists(), reason="fixture image not generated")
+def test_rapidocr_reads_cp():
+    pytest.importorskip("rapidocr_onnxruntime")
+    frags = [t for t, _c, _b in ob.RapidOCRBackend().recognize(FIXTURE)]
+    assert ocr.parse_appraisal(frags).get("cp") == 1500
