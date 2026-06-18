@@ -36,7 +36,8 @@ class AppleVisionBackend:
 
     def recognize(self, image_path: str | Path) -> list[Fragment]:
         from ocrmac import ocrmac
-        return ocrmac.OCR(str(image_path)).recognize()
+        return [(text, conf, tuple(bbox))
+                for text, conf, bbox in ocrmac.OCR(str(image_path)).recognize()]
 
 
 class RapidOCRBackend:
