@@ -37,9 +37,12 @@ export interface Keeper {
   shadow: boolean;
   shiny: boolean;
   lucky: boolean;
+  dynamax: boolean;
+  gigantamax: boolean;
   gender: string | null;
   fast_move: string | null;
   charged_moves: string[];
+  max_moves: { name: string; level: number }[];
   tags: string[];
   caught_date: string | null;
   caught_location: string | null;
@@ -55,6 +58,15 @@ export interface RosterEntry {
   shadow: boolean;
   captured: boolean;
   pokemon_id: number | null;
+  legendary: boolean;
+  mythical: boolean;
+  dynamax: boolean;
+  gigantamax: boolean;
+  shiny: boolean;
+  lucky: boolean;
+  perfect: boolean;
+  purified?: boolean;
+  tags: string[];
 }
 
 export interface Worklist {

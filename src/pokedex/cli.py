@@ -301,11 +301,15 @@ def _export(args) -> int:
     captured = {(k["species_id"], k["cp"]): k["pokemon_id"] for k in keepers}
     species = refdata.load_species()
 
+    keeper_by_id = {k["pokemon_id"]: k for k in keepers}
     roster = []
     scan_ids = db.recent_scan_ids(1, conn)
     if scan_ids:
         for c in db.scan_cells(scan_ids[0], conn):
             key = (c["species_id"], c["cp"])
+            pid = captured.get(key)
+            k = keeper_by_id.get(pid)
+            sp_tags = species.get(c["species_id"], {}).get("tags", [])
             roster.append({
                 "species_id": c["species_id"],
                 "name": c["name"],
@@ -314,7 +318,15 @@ def _export(args) -> int:
                 "favorite": bool(c["favorite"]),
                 "shadow": bool(c["shadow"]),
                 "captured": key in captured,
-                "pokemon_id": captured.get(key),
+                "pokemon_id": pid,
+                "legendary": "legendary" in sp_tags,
+                "mythical": "mythical" in sp_tags,
+                "dynamax": bool(k["dynamax"]) if k else False,
+                "gigantamax": bool(k["gigantamax"]) if k else False,
+                "shiny": bool(k["shiny"]) if k else False,
+                "lucky": bool(k["lucky"]) if k else False,
+                "perfect": (k["iv_atk"] + k["iv_def"] + k["iv_hp"] == 45) if k else False,
+                "tags": list(k["tags"]) if k else [],
             })
     roster.sort(key=lambda r: -r["cp"])
 

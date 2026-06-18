@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TypeBadge } from "@/components/keeper-card";
+import { TypeBadge, SpecialBadges } from "@/components/keeper-card";
 
 type Filter = "all" | "captured" | "needs";
 type SortKey = "cp" | "name";
@@ -85,6 +85,8 @@ export function IndexTable({
                 Pokémon {sort === "name" && "↓"}
               </TableHead>
               <TableHead>Types</TableHead>
+              <TableHead>Special</TableHead>
+              <TableHead>Tags</TableHead>
               <TableHead className="cursor-pointer text-right" onClick={() => setSort("cp")}>
                 CP {sort === "cp" && "↓"}
               </TableHead>
@@ -103,7 +105,6 @@ export function IndexTable({
                   <span className="flex items-center gap-1.5">
                     {e.name}
                     {e.favorite && <span className="text-amber-300" title="favorite">★</span>}
-                    {e.shadow && <span className="text-violet-400" title="shadow">◆</span>}
                   </span>
                 </TableCell>
                 <TableCell>
@@ -112,6 +113,22 @@ export function IndexTable({
                       <TypeBadge key={t} type={t} />
                     ))}
                   </span>
+                </TableCell>
+                <TableCell>
+                  <SpecialBadges entry={e} />
+                </TableCell>
+                <TableCell>
+                  {e.tags && e.tags.length > 0 ? (
+                    <span className="flex flex-wrap gap-1">
+                      {e.tags.map((t) => (
+                        <span key={t} className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
+                          {t}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground/40">—</span>
+                  )}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">{e.cp}</TableCell>
                 <TableCell className="text-right">

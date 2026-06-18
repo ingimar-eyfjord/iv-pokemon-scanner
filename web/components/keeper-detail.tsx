@@ -2,7 +2,16 @@
 
 import type { Keeper } from "@/lib/types";
 import { GRADE_COLOR, LEAGUES, titleCase } from "@/lib/pokemon";
-import { TypeBadge } from "@/components/keeper-card";
+import { TypeBadge, DynamaxBadge } from "@/components/keeper-card";
+
+function dedupeMaxMoves(moves: { name: string; level: number }[]) {
+  const byName = new Map<string, number>();
+  for (const m of moves) {
+    const prev = byName.get(m.name);
+    if (prev === undefined || m.level > prev) byName.set(m.name, m.level);
+  }
+  return Array.from(byName, ([name, level]) => ({ name, level }));
+}
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
@@ -15,6 +24,7 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 export function KeeperDetail({ keeper }: { keeper: Keeper }) {
   const ev = keeper.eval;
+  const maxMoves = dedupeMaxMoves(keeper.max_moves);
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-3">
@@ -24,6 +34,7 @@ export function KeeperDetail({ keeper }: { keeper: Keeper }) {
             {keeper.shiny && <span title="shiny">✨</span>}
             {keeper.shadow && <span className="text-violet-400" title="shadow">◆</span>}
             {keeper.lucky && <span className="text-amber-300" title="lucky">✦</span>}
+            <DynamaxBadge keeper={keeper} />
           </div>
           <div className="mt-2 flex gap-1">
             {keeper.types.map((t) => (
@@ -109,6 +120,35 @@ export function KeeperDetail({ keeper }: { keeper: Keeper }) {
           </p>
         </div>
       </div>
+
+      {(keeper.dynamax || keeper.gigantamax || keeper.max_moves.length > 0) && (
+        <div>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Max Moves
+          </h3>
+          {maxMoves.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {maxMoves.map((m) => (
+                <span
+                  key={m.name}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-muted/50 px-2 py-1 text-sm"
+                >
+                  {m.name}
+                  <span
+                    className={`font-mono text-[10px] uppercase tracking-wide ${
+                      m.level > 0 ? "text-muted-foreground" : "text-muted-foreground/60"
+                    }`}
+                  >
+                    {m.level > 0 ? `Lv ${m.level}` : "Locked"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Dynamax — max moves not captured</p>
+          )}
+        </div>
+      )}
 
       {(ev.flags.length > 0 || keeper.tags.length > 0) && (
         <div className="space-y-2">

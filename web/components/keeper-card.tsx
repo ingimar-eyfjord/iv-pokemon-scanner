@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import type { Keeper } from "@/lib/types";
 import { GRADE_COLOR, LEAGUES, priorityTier, typeColor } from "@/lib/pokemon";
@@ -18,6 +19,85 @@ export function TypeBadge({ type }: { type: string }) {
       {type}
     </span>
   );
+}
+
+export function DynamaxBadge({
+  keeper,
+  compact = false,
+}: {
+  keeper: Pick<Keeper, "dynamax" | "gigantamax">;
+  compact?: boolean;
+}) {
+  if (!keeper.dynamax && !keeper.gigantamax) return null;
+  const label = keeper.gigantamax ? "G-Max" : "Dynamax";
+  const c = keeper.gigantamax ? "#e84393" : "#f85149";
+  if (compact) {
+    return (
+      <span title={label} style={{ color: c }}>
+        ⚡
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+      style={{
+        backgroundColor: `color-mix(in oklab, ${c} 20%, transparent)`,
+        color: c,
+        boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${c} 45%, transparent)`,
+      }}
+    >
+      ⚡ {label}
+    </span>
+  );
+}
+
+function SpecialChip({ label, color }: { label: string; color: string }) {
+  return (
+    <span
+      className="whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
+      style={{
+        backgroundColor: `color-mix(in oklab, ${color} 20%, transparent)`,
+        color,
+        boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} 45%, transparent)`,
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+type SpecialFlags = {
+  legendary?: boolean;
+  mythical?: boolean;
+  perfect?: boolean;
+  shadow?: boolean;
+  shiny?: boolean;
+  lucky?: boolean;
+  purified?: boolean;
+  dynamax?: boolean;
+  gigantamax?: boolean;
+};
+
+export function SpecialBadges({ entry }: { entry: SpecialFlags }) {
+  const chips: ReactNode[] = [];
+  if (entry.legendary) chips.push(<SpecialChip key="leg" label="Legendary" color="#f0b232" />);
+  if (entry.mythical) chips.push(<SpecialChip key="myth" label="Mythical" color="#c779e0" />);
+  if (entry.dynamax || entry.gigantamax)
+    chips.push(
+      <SpecialChip
+        key="dyn"
+        label={entry.gigantamax ? "⚡ G-Max" : "⚡ Dynamax"}
+        color={entry.gigantamax ? "#e84393" : "#f85149"}
+      />,
+    );
+  if (entry.perfect) chips.push(<SpecialChip key="perfect" label="100%" color="#46d369" />);
+  if (entry.shadow) chips.push(<SpecialChip key="shadow" label="Shadow" color="#a78bfa" />);
+  if (entry.purified) chips.push(<SpecialChip key="purified" label="Purified" color="#5bc8f5" />);
+  if (entry.shiny) chips.push(<SpecialChip key="shiny" label="✨ Shiny" color="#fbbf24" />);
+  if (entry.lucky) chips.push(<SpecialChip key="lucky" label="Lucky" color="#fcd34d" />);
+  if (chips.length === 0) return <span className="text-muted-foreground/40">—</span>;
+  return <span className="flex flex-wrap gap-1">{chips}</span>;
 }
 
 export function GradeChip({ label, grade }: { label: string; grade: string }) {
@@ -48,6 +128,7 @@ export function KeeperCard({ keeper, onSelect }: { keeper: Keeper; onSelect: () 
             {keeper.shiny && <span title="shiny">✨</span>}
             {keeper.shadow && <span title="shadow" className="text-violet-400">◆</span>}
             {keeper.lucky && <span title="lucky" className="text-amber-300">✦</span>}
+            <DynamaxBadge keeper={keeper} compact />
           </div>
           <div className="mt-2 flex flex-wrap gap-1">
             {keeper.types.map((t) => (
