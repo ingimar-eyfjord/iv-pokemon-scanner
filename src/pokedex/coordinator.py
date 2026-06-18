@@ -11,7 +11,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import collection, db, matcher, ocr, refdata, screenshot
+import contextlib
+import sys
+import tempfile
+
+from . import collection, db, matcher, ocr, refdata, screenshot, video
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 _CP_ANY = re.compile(r"CP\s*([0-9]{2,5})", re.IGNORECASE)
@@ -181,6 +185,172 @@ def ingest_dump(folder: str | Path, dry_run: bool = False) -> list[dict]:
     """Match a two-batch dump (appraisals then details) and record the keepers."""
     paths = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in _IMAGE_EXTS)
     reads = [_read_dump(p) for p in paths]
+    return _match_and_record(reads, dry_run)
+
+
+# --- video pipeline (screen recording -> scenes -> the same matcher/recorder) ------------
+
+def _dominant_kind(kinds: list[str]) -> str | None:
+    """The most common non-'unknown' classification among a scene's keyframes (None if all unknown)."""
+    real = [k for k in kinds if k != "unknown"]
+    if not real:
+        return None
+    return max(set(real), key=real.count)
+
+
+def _best_bar_read(keyframes: list[Path]) -> tuple[int, int, int] | None:
+    """IV bars from the most-settled appraisal frame: the bars animate UP, so the true reading is
+    the one with the largest total (a half-animated frame reads lower)."""
+    best, best_sum = None, -1
+    for p in keyframes:
+        try:
+            r = screenshot.read_iv_bars(p)
+        except Exception:
+            continue
+        if sum(r) >= best_sum:
+            best, best_sum = r, sum(r)
+    return best
+
+
+def _scene_read(frames: list[Path], kf_indices: list[int]) -> dict | None:
+    """OCR a scene's settled keyframes, classify, and merge into one read dict (or None/roster)."""
+    keyframes = [frames[i] for i in kf_indices]
+    per = [(p, ocr.texts(p)) for p in keyframes]
+    kind = _dominant_kind([ocr.classify(f) for _, f in per])
+    if kind is None:
+        return None
+    if kind == "roster":
+        return {"kind": "roster", "file": keyframes[-1].name}
+
+    union: list[str] = []
+    for _, f in per:
+        union.extend(f)
+    read: dict = {
+        "path": keyframes[-1], "file": keyframes[-1].name, "frags": union, "kind": kind,
+        "species_id": None, "family_key": None, "raw_name": None,
+        "caught_date": None, "caught_location": None, "cp": None, "hp": None, "approx_ivs": None,
+    }
+    if kind == "appraisal":
+        a = ocr.parse_appraisal(union)
+        # A settled appraisal always shows the "caught on DATE" sentence (name + date read as one
+        # unit). No date ⇒ this is a mid-swipe transition frame, not a real appraisal — drop it.
+        if not a.get("caught_date"):
+            return None
+        read.update(raw_name=a.get("name"), caught_date=a.get("caught_date"),
+                    caught_location=a.get("caught_location"), cp=a.get("cp"), hp=a.get("hp"))
+        if a.get("name"):
+            try:
+                sid = collection.normalize_species_id(a["name"])
+                read["species_id"] = sid
+                read["family_key"] = refdata.get_species(sid).get("family_id") or sid
+            except KeyError:
+                pass
+        read["approx_ivs"] = _best_bar_read(keyframes)  # stabilized past the star animation
+    else:  # detail — union top (CP/HP) + bottom (moveset) frames so a scrolled page is whole
+        d = ocr.parse_detail(union)
+        read.update(raw_name=d.get("name"), species_id=d.get("species_id"),
+                    family_key=d.get("family_key"), caught_date=d.get("caught_date"),
+                    cp=d.get("cp"), hp=d.get("hp"))
+    return read
+
+
+def _same_mon(group: dict, d: dict) -> bool:
+    """Whether detail read `d` continues the same Pokémon as the open detail `group`.
+
+    A scrolled detail page shows its CP at the top and its caught date at the bottom, with
+    blank middle frames — so within one mon these fields appear in different frames but never
+    *conflict*. A different mon (the next swipe lands back at the top) reintroduces a CP/date/
+    family that disagrees.
+    """
+    for key in ("caught_date", "cp", "family_key"):
+        if group.get(key) and d.get(key) and group[key] != d[key]:
+            return False
+    return True
+
+
+def _merge_detail_runs(reads: list[dict]) -> list[dict]:
+    """Collapse consecutive detail scenes of one scrolled page into a single read.
+
+    Video sampling fragments a scrolled detail into several scenes; this re-joins them by
+    content continuity so the matcher sees one detail per mon, with all fragments unioned (top
+    CP/HP + bottom moveset). Appraisal/grid reads pass through and close any open group.
+    """
+    merged: list[dict] = []
+    cur: dict | None = None
+    for r in reads:
+        if r["kind"] != "detail":
+            if cur is not None:
+                merged.append(cur)
+                cur = None
+            merged.append(r)
+            continue
+        if cur is not None and _same_mon(cur, r):
+            cur["frags"].extend(r["frags"])
+            cur.setdefault("source_files", [cur["file"]]).append(r["file"])
+            for key in ("cp", "hp", "caught_date", "family_key", "species_id", "raw_name"):
+                if not cur.get(key) and r.get(key):
+                    cur[key] = r[key]
+        else:
+            if cur is not None:
+                merged.append(cur)
+            cur = {**r, "frags": list(r["frags"]), "source_files": [r["file"]]}
+    if cur is not None:
+        merged.append(cur)
+    return merged
+
+
+def ingest_video(video_path: str | Path, dry_run: bool = False, *,
+                 fps: float = 2.0, frames_out: str | Path | None = None) -> list[dict]:
+    """Extract scene keyframes from a screen recording and record the keepers they contain."""
+    if frames_out:
+        out = Path(frames_out)
+        out.mkdir(parents=True, exist_ok=True)
+        ctx: object = contextlib.nullcontext(str(out))
+    else:
+        ctx = tempfile.TemporaryDirectory()
+
+    with ctx as out_dir:
+        frames = video.extract_frames(video_path, out_dir, fps=fps)
+        if not frames:
+            return []
+        diffs = video.diff_series([video.frame_signature(p) for p in frames])
+        runs = video.segment_runs(diffs)
+
+        reads: list[dict] = []
+        grid_scenes = 0
+        summary: list[str] = []
+        total = len(runs)
+        for si, run in enumerate(runs):
+            if si % 20 == 0 or si == total - 1:
+                print(f"[video] OCR scene {si + 1}/{total}…", file=sys.stderr, flush=True)
+            kf = video.pick_settled_indices(run, diffs)
+            if not kf:
+                continue
+            read = _scene_read(frames, kf)
+            kf_names = [frames[i].name for i in kf]
+            if read is None:
+                summary.append(f"scene {si:>3}  unknown    kf={kf_names}")
+                continue
+            if read["kind"] == "roster":
+                grid_scenes += 1
+                summary.append(f"scene {si:>3}  grid       kf={kf_names}")
+                continue
+            summary.append(f"scene {si:>3}  {read['kind']:<9}  {read.get('raw_name') or '?':<14} "
+                           f"cp={read.get('cp')} caught={read.get('caught_date')} kf={kf_names}")
+            reads.append(read)
+
+        reads = _merge_detail_runs(reads)
+        results = _match_and_record(reads, dry_run)
+        if grid_scenes:
+            results.append({"status": "grid", "bucket": "grid", "images": [],
+                            "reason": f"{grid_scenes} box/grid scene(s) seen — census deferred"})
+        if frames_out:
+            (Path(out_dir) / "scenes.txt").write_text("\n".join(summary) + "\n")
+    return results
+
+
+def _match_and_record(reads: list[dict], dry_run: bool) -> list[dict]:
+    """Run the matcher over appraisal/detail reads and record each keeper + leftover bucket."""
     for kind in ("appraisal", "detail"):
         for i, r in enumerate(r for r in reads if r["kind"] == kind):
             r["order"] = i

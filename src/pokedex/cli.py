@@ -63,6 +63,12 @@ def main(argv: list[str] | None = None) -> int:
     p_dump.add_argument("folder", nargs="?", default=DETAILS_DIR, help=f"Folder (default: {DETAILS_DIR})")
     p_dump.add_argument("--dry-run", action="store_true", help="Match and report without saving")
 
+    p_vid = sub.add_parser("video", help="Ingest a screen recording (appraisal/detail/grid screens)")
+    p_vid.add_argument("video", help="Path to the screen-recording video")
+    p_vid.add_argument("--dry-run", action="store_true", help="Match and report without saving")
+    p_vid.add_argument("--fps", type=float, default=2.0, help="Frames per second to sample (default: 2)")
+    p_vid.add_argument("--frames-out", help="Keep extracted frames + write a per-scene summary here")
+
     p_roster = sub.add_parser("roster", help="OCR box-grid screenshots into a (species, CP) census")
     p_roster.add_argument("folder", nargs="?", default=ROSTER_DIR, help=f"Folder (default: {ROSTER_DIR})")
     p_roster.add_argument("--top", type=int, default=12, help="How many most-common species to show")
@@ -101,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         return _batch(args)
     elif args.command == "dump":
         return _dump(args)
+    elif args.command == "video":
+        return _video(args)
     elif args.command == "roster":
         return _roster(args)
     return 0
@@ -180,12 +188,7 @@ def _batch(args) -> int:
     return 0
 
 
-def _dump(args) -> int:
-    results = coordinator.ingest_dump(args.folder, dry_run=args.dry_run)
-    if not results:
-        print(f"No screenshots found in {args.folder}/")
-        return 0
-
+def _print_dump_results(results: list[dict], dry_run: bool, *, unit: str = "image") -> None:
     for r in results:
         if r.get("keeper"):
             k = r["keeper"]
@@ -194,8 +197,9 @@ def _dump(args) -> int:
                   f"CP{k.cp:<5} {moves:9} <- {', '.join(r['images'])}")
             for flag in r.get("flags", []):
                 print(f"      ⚠ {flag}")
-        else:
-            print(f"  [{r['status']:9}] {', '.join(r['images'])}  — {r['reason']}")
+        elif r.get("bucket") != "grid":
+            imgs = ", ".join(r["images"]) if r["images"] else "—"
+            print(f"  [{r['status']:9}] {imgs}  — {r['reason']}")
 
     def n(*buckets):
         return sum(1 for r in results if r.get("bucket") in buckets)
@@ -204,9 +208,32 @@ def _dump(args) -> int:
     keepers = [r for r in results if r.get("keeper")]
     no_moves = sum(1 for r in keepers if not r["keeper"].fast_move)
     images = len({img for r in results for img in r["images"]})
-    print(f"\n{images} image(s) → {len(keepers)} keeper(s) ({no_moves} still need a moveset capture), "
+    grid = next((r["reason"] for r in results if r.get("bucket") == "grid"), None)
+    print(f"\n{images} {unit}(s) → {len(keepers)} keeper(s) ({no_moves} still need a moveset capture), "
           f"{n('orphan')} orphan detail(s), {n('review')} review, {n('conflict')} conflict(s)."
-          + (f"  {saved} saved/updated." if not args.dry_run else "  (dry run — nothing saved)"))
+          + (f"  {saved} saved/updated." if not dry_run else "  (dry run — nothing saved)"))
+    if grid:
+        print(f"  ({grid})")
+
+
+def _dump(args) -> int:
+    results = coordinator.ingest_dump(args.folder, dry_run=args.dry_run)
+    if not results:
+        print(f"No screenshots found in {args.folder}/")
+        return 0
+    _print_dump_results(results, args.dry_run)
+    return 0
+
+
+def _video(args) -> int:
+    results = coordinator.ingest_video(args.video, dry_run=args.dry_run, fps=args.fps,
+                                       frames_out=args.frames_out)
+    if not results:
+        print(f"No usable scenes extracted from {args.video}.")
+        return 0
+    _print_dump_results(results, args.dry_run, unit="scene image")
+    if args.frames_out:
+        print(f"\nPer-scene keyframe summary → {args.frames_out}/scenes.txt")
     return 0
 
 
