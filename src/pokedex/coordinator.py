@@ -153,6 +153,9 @@ def _record_dump(appraisal: dict, detail: dict | None, cp, hp, conflict, conn, d
             fields["fast_move"] = det["fast_move"]
         if det.get("charged_moves"):
             fields["charged_moves"] = det["charged_moves"]
+        for key in ("dynamax", "gigantamax", "max_moves"):
+            if det.get(key):
+                fields[key] = det[key]
     else:
         flags.append("no detail matched — needs moveset")
     if conflict:

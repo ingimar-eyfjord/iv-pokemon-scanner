@@ -258,6 +258,9 @@ def _ingest(args) -> int:
             fields["fast_move"] = detail["fast_move"]
         if detail.get("charged_moves"):
             fields["charged_moves"] = detail["charged_moves"]
+        for key in ("dynamax", "gigantamax", "max_moves"):
+            if detail.get(key):
+                fields[key] = detail[key]
         source.append(Path(args.detail).name)
     if args.cp:
         fields["cp"] = args.cp

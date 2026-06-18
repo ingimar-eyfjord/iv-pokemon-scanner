@@ -30,9 +30,12 @@ class Keeper:
     shadow: bool = False
     lucky: bool = False
     shiny: bool = False
+    dynamax: bool = False
+    gigantamax: bool = False
     gender: str | None = None
     fast_move: str | None = None
     charged_moves: list[str] = field(default_factory=list)
+    max_moves: list[dict] = field(default_factory=list)
     caught_date: str | None = None
     caught_location: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -90,9 +93,12 @@ def resolve_keeper(raw: dict) -> Keeper:
         shadow=shadow,
         lucky=bool(raw.get("lucky", False)),
         shiny=bool(raw.get("shiny", False)),
+        dynamax=bool(raw.get("dynamax", False)),
+        gigantamax=bool(raw.get("gigantamax", False)),
         gender=raw.get("gender"),
         fast_move=raw.get("fast_move"),
         charged_moves=list(raw.get("charged_moves", [])),
+        max_moves=list(raw.get("max_moves", [])),
         caught_date=raw.get("caught_date"),
         caught_location=raw.get("caught_location"),
         tags=list(raw.get("tags", [])),

@@ -137,6 +137,16 @@ def test_detail_date_full_and_split():
     assert ocr._detail_date(["79", "160", "13"]) is None
 
 
+def test_parse_max_moves_levels_and_locked():
+    frags = ["Max Moves", "LEVEL 2", "Max Knuckle", "LEVEL 1", "Max Guard", "LOCKED", "Max Spirit"]
+    assert ocr.parse_max_moves(frags) == [
+        {"name": "Max Knuckle", "level": 2},
+        {"name": "Max Guard", "level": 1},
+        {"name": "Max Spirit", "level": 0},
+    ]
+    assert ocr.parse_max_moves(["Counter", "Close Combat"]) == []  # no Max Moves section
+
+
 # --- name extraction (needs reference data) -----------------------------
 
 def _refdata_ready() -> bool:

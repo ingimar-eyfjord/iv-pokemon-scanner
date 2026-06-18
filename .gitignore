@@ -11,6 +11,7 @@ data/reference/
 
 # Personal collection exports — do not commit
 data/raw/
+data/dynamax/
 
 # Derived data + generated site
 data/processed/

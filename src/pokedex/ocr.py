@@ -26,6 +26,7 @@ _FULL_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 _MD_RE = re.compile(r"^\s*(\d{1,2})/(\d{1,2})\s*$")
 _YEAR_RE = re.compile(r"^\s*(20\d{2})\s*$")
 _CANDY_RE = re.compile(r"(.+?)\s+CANDY\b", re.IGNORECASE)
+_MAX_LEVEL_RE = re.compile(r"LEVEL\s*([0-9])", re.IGNORECASE)
 
 
 def _read_cp(text: str) -> int | None:
@@ -142,6 +143,31 @@ def extract_appraisal(image_path: str | Path) -> dict:
     return parse_appraisal(texts(image_path))
 
 
+def parse_max_moves(fragments: list[str]) -> list[dict]:
+    """Parse the 'Max Moves' section into [{name, level}] (level 0 = LOCKED).
+
+    The detail screen lists each slot as a level token then the move name, e.g.
+    'Max Moves', 'LEVEL 2', 'Max Knuckle', 'LEVEL 1', 'Max Guard', 'LOCKED', 'Max Spirit'.
+    """
+    start = next((i for i, f in enumerate(fragments) if f.strip().lower() == "max moves"), None)
+    if start is None:
+        return []
+    out: list[dict] = []
+    pending: int | None = None
+    for f in fragments[start + 1:]:
+        s = f.strip()
+        if m := _MAX_LEVEL_RE.match(s):
+            pending = int(m.group(1))
+            continue
+        if s.upper() == "LOCKED":
+            pending = 0
+            continue
+        if s.lower().startswith("max ") and s.lower() != "max moves":
+            out.append({"name": s, "level": pending if pending is not None else 0})
+            pending = None
+    return out
+
+
 def parse_detail(fragments: list[str], species_id: str | None = None) -> dict:
     """Parse CP, HP, caught date, species, and moves from detail-screenshot OCR fragments.
 
@@ -166,6 +192,14 @@ def parse_detail(fragments: list[str], species_id: str | None = None) -> dict:
         out["family_key"] = fam
     if nm:
         out["name"] = nm
+
+    low = joined.lower()
+    if "gigantamax" in low or "g-max" in low:
+        out["gigantamax"] = True
+    if "dynamax" in low or "max moves" in low or out.get("gigantamax"):
+        out["dynamax"] = True
+    if mm := parse_max_moves(fragments):
+        out["max_moves"] = mm
 
     name_to_id = {mv["name"].lower(): mid for mid, mv in load_moves().items()}
     matched: list[tuple[str, str]] = []  # (move_name, move_id), in OCR order

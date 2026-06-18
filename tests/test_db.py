@@ -57,3 +57,12 @@ def test_distinct_individuals_are_separate(conn):
     db.record_keeper(_keeper(caught_date="2026-06-01"), conn)
     db.record_keeper(_keeper(caught_date="2026-06-02"), conn)  # different catch day
     assert len(db.current_collection(conn)) == 2
+
+
+def test_dynamax_and_max_moves_roundtrip(conn):
+    mm = [{"name": "Max Knuckle", "level": 2}, {"name": "Max Guard", "level": 1},
+          {"name": "Max Spirit", "level": 0}]
+    db.record_keeper(_keeper(dynamax=True, max_moves=mm), conn)
+    cur = db.current_collection(conn)
+    assert cur[0]["dynamax"] is True and cur[0]["gigantamax"] is False
+    assert cur[0]["max_moves"] == mm

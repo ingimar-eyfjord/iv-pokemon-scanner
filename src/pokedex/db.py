@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     cp INTEGER, hp INTEGER, level REAL,
     fast_move TEXT, charged_moves TEXT,
     shadow INTEGER DEFAULT 0,
+    dynamax INTEGER DEFAULT 0, gigantamax INTEGER DEFAULT 0, max_moves TEXT,
     source_images TEXT
 );
 CREATE TABLE IF NOT EXISTS roster_scans (
@@ -55,12 +56,23 @@ CREATE TABLE IF NOT EXISTS roster_cells (
 """
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a DB was first created (non-destructive)."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(snapshots)")}
+    for col, ddl in (("dynamax", "dynamax INTEGER DEFAULT 0"),
+                     ("gigantamax", "gigantamax INTEGER DEFAULT 0"),
+                     ("max_moves", "max_moves TEXT")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE snapshots ADD COLUMN {ddl}")
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     p = Path(path) if path else DB_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    _migrate(conn)
     return conn
 
 
@@ -72,10 +84,11 @@ def _insert_snapshot(conn: sqlite3.Connection, pokemon_id: int, k: Keeper) -> No
     conn.execute(
         """INSERT INTO snapshots
            (pokemon_id, observed_at, species_id, name, types, cp, hp, level,
-            fast_move, charged_moves, shadow, source_images)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            fast_move, charged_moves, shadow, dynamax, gigantamax, max_moves, source_images)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (pokemon_id, _now(), k.species_id, k.name, json.dumps(k.types), k.cp, k.hp, k.level,
-         k.fast_move, json.dumps(k.charged_moves), int(k.shadow), json.dumps(k.source_images)),
+         k.fast_move, json.dumps(k.charged_moves), int(k.shadow), int(k.dynamax),
+         int(k.gigantamax), json.dumps(k.max_moves), json.dumps(k.source_images)),
     )
 
 
@@ -157,9 +170,12 @@ def _row_to_current(r: sqlite3.Row) -> dict:
         "shadow": bool(r["shadow"]),
         "shiny": bool(r["shiny"]),
         "lucky": bool(r["lucky"]),
+        "dynamax": bool(r["dynamax"]),
+        "gigantamax": bool(r["gigantamax"]),
         "gender": r["gender"],
         "fast_move": r["fast_move"],
         "charged_moves": json.loads(r["charged_moves"]) if r["charged_moves"] else [],
+        "max_moves": json.loads(r["max_moves"]) if r["max_moves"] else [],
         "tags": json.loads(r["tags"]) if r["tags"] else [],
         "caught_date": r["caught_date"],
         "caught_location": r["caught_location"],
@@ -175,7 +191,7 @@ def current_collection(conn: sqlite3.Connection | None = None) -> list[dict]:
             """SELECT p.id AS pokemon_id, p.caught_date, p.caught_location, p.iv_atk, p.iv_def,
                       p.iv_hp, p.gender, p.shiny, p.lucky, p.tags, p.family_id,
                       s.species_id, s.name, s.types, s.cp, s.hp, s.level, s.fast_move,
-                      s.charged_moves, s.shadow
+                      s.charged_moves, s.shadow, s.dynamax, s.gigantamax, s.max_moves
                FROM pokemon p
                JOIN snapshots s ON s.id = (
                    SELECT id FROM snapshots WHERE pokemon_id = p.id ORDER BY id DESC LIMIT 1)
