@@ -11,7 +11,6 @@ OUT = Path(__file__).parent / "appraisal_sample.png"
 
 FONT_PATH = "/System/Library/Fonts/Supplemental/Arial.ttf"
 FONT_SIZE = 56
-FALLBACK_SIZE = 56
 
 LINES = [
     "CP 1500",

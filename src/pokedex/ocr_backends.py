@@ -84,7 +84,11 @@ def get_backend(name: str) -> OcrBackend:
 
 
 def select_backend() -> OcrBackend:
-    """`POKEDEX_OCR_BACKEND` overrides; else first available in preference order."""
+    """`POKEDEX_OCR_BACKEND` overrides; else first available in preference order.
+
+    Note: a forced backend (via the env var) is returned WITHOUT an `is_available()` check —
+    an unavailable forced backend will fail later at `recognize()`.
+    """
     forced = os.environ.get("POKEDEX_OCR_BACKEND")
     if forced:
         return get_backend(forced)

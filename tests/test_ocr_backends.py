@@ -17,7 +17,8 @@ class _Fake:
         return [("CP1234", 0.99, ())]
 
 
-def test_get_backend_unknown_raises():
+def test_get_backend_unknown_raises(monkeypatch):
+    monkeypatch.setattr(ob, "_BACKENDS", {})
     with pytest.raises(ValueError):
         ob.get_backend("does-not-exist")
 
