@@ -109,3 +109,51 @@ def coverage_gaps(offsets: list[float]) -> list[tuple[float, float]]:
         elif d < -1.0:
             gaps.append((offsets[i] + 1.0, offsets[i - 1]))
     return gaps
+
+
+def place_cells(located_by_frame: dict[int, list["roster.LocatedCell"]],
+                offsets: list[float]) -> list[PlacedCell]:
+    """Lift each frame's located cells into global-Y space (downward-positive, normalized)."""
+    placed: list[PlacedCell] = []
+    for i, cells in located_by_frame.items():
+        off = offsets[i]
+        for c in cells:
+            placed.append(PlacedCell(c.species_id, c.cp, c.favorite, c.shadow,
+                                     off + (1.0 - c.y), c.col))
+    return placed
+
+
+def _vote(cluster: list[PlacedCell]) -> "roster.Cell":
+    species = Counter(p.species_id for p in cluster).most_common(1)[0][0]
+    cp = Counter(p.cp for p in cluster if p.species_id == species).most_common(1)[0][0]
+    return roster.Cell(species, cp, any(p.favorite for p in cluster),
+                       any(p.shadow for p in cluster))
+
+
+def consolidate(placed: list[PlacedCell], *, row_band: float) -> list["roster.Cell"]:
+    """Cluster placed cells by (column, global-Y band) into distinct physical cells and vote each.
+
+    Within a column, cells of one physical cell share a global_y (sub-band jitter); adjacent grid
+    rows differ by ~one row height. `row_band` (< a row height, > the jitter) separates rows while
+    merging a cell's repeated views. Genuine (species,CP) duplicates live in different rows, so
+    they cluster separately and are preserved.
+    """
+    census: list[roster.Cell] = []
+    by_col: dict[int, list[PlacedCell]] = defaultdict(list)
+    for p in placed:
+        by_col[p.col].append(p)
+    for items in by_col.values():
+        items.sort(key=lambda p: p.global_y)
+        cluster: list[PlacedCell] = []
+        anchor: float | None = None
+        for p in items:
+            if anchor is None or p.global_y - anchor <= row_band:
+                cluster.append(p)
+                if anchor is None:
+                    anchor = p.global_y
+            else:
+                census.append(_vote(cluster))
+                cluster, anchor = [p], p.global_y
+        if cluster:
+            census.append(_vote(cluster))
+    return census

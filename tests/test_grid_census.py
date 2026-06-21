@@ -63,3 +63,39 @@ def test_coverage_gaps_detects_jump():
 
 def test_coverage_gaps_none_when_smooth():
     assert grid_census.coverage_gaps([i * 0.4 for i in range(6)]) == []
+
+
+def _lc(species, cp, y, col, fav=False, shadow=False):
+    return roster.LocatedCell(species, cp, fav, shadow, y, col)
+
+
+def test_consolidate_votes_out_noise():
+    # one physical cell seen across 3 frames; the middle frame misreads the species.
+    # offsets chosen so the cell holds a constant global_y = 0.5 (y = 0.5 + offset).
+    located_by_frame = {
+        0: [_lc("pikachu", 533, 0.50, 0), _lc("eevee", 960, 0.20, 0)],
+        1: [_lc("pichu", 533, 0.55, 0), _lc("eevee", 960, 0.25, 0)],
+        2: [_lc("pikachu", 533, 0.52, 0), _lc("eevee", 960, 0.22, 0)],
+    }
+    offsets = [0.0, 0.05, 0.02]
+    census = grid_census.consolidate(
+        grid_census.place_cells(located_by_frame, offsets), row_band=0.1)
+    keys = sorted((c.species_id, c.cp) for c in census)
+    assert keys == [("eevee", 960), ("pikachu", 533)]  # 'pichu' outvoted; 2 distinct cells
+
+
+def test_consolidate_preserves_genuine_duplicate():
+    located_by_frame = {0: [_lc("pidgey", 500, 0.70, 1), _lc("pidgey", 500, 0.30, 1)]}
+    census = grid_census.consolidate(
+        grid_census.place_cells(located_by_frame, [0.0]), row_band=0.1)
+    assert [(c.species_id, c.cp) for c in census].count(("pidgey", 500)) == 2
+
+
+def test_consolidate_ors_flags():
+    located_by_frame = {
+        0: [_lc("snorlax", 1900, 0.5, 2, fav=False)],
+        1: [_lc("snorlax", 1900, 0.5, 2, fav=True)],
+    }
+    census = grid_census.consolidate(
+        grid_census.place_cells(located_by_frame, [0.0, 0.0]), row_band=0.1)
+    assert len(census) == 1 and census[0].favorite is True
