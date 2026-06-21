@@ -219,7 +219,7 @@ def _print_dump_results(results: list[dict], dry_run: bool, *, unit: str = "imag
     keepers = [r for r in results if r.get("keeper")]
     no_moves = sum(1 for r in keepers if not r["keeper"].fast_move)
     images = len({img for r in results for img in r["images"]})
-    grid = next((r["reason"] for r in results if r.get("bucket") == "grid"), None)
+    grid = next((r.get("reason") for r in results if r.get("bucket") == "grid" and r.get("reason")), None)
     print(f"\n{images} {unit}(s) → {len(keepers)} keeper(s) ({no_moves} still need a moveset capture), "
           f"{n('orphan')} orphan detail(s), {n('review')} review, {n('conflict')} conflict(s)."
           + (f"  {saved} saved/updated." if not dry_run else "  (dry run — nothing saved)"))
@@ -243,6 +243,15 @@ def _video(args) -> int:
         print(f"No usable scenes extracted from {args.video}.")
         return 0
     _print_dump_results(results, args.dry_run, unit="scene image")
+    grid_results = [r for r in results if r.get("bucket") == "grid" and "census" in r]
+    if grid_results:
+        species = refdata.load_species()
+        for r in grid_results:
+            print()
+            _print_census_report(species, r["census"], dry_run=args.dry_run,
+                                 gaps=r.get("gaps"), source="grid scroll")
+            if r.get("low_confidence"):
+                print("  ⚠ short grid segment — low confidence (no voting).")
     if args.frames_out:
         print(f"\nPer-scene keyframe summary → {args.frames_out}/scenes.txt")
     return 0

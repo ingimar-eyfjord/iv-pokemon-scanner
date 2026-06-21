@@ -320,7 +320,7 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
         runs = video.segment_runs(diffs)
 
         reads: list[dict] = []
-        grid_scenes = 0
+        grid_runs: list[tuple[int, int]] = []
         summary: list[str] = []
         total = len(runs)
         for si, run in enumerate(runs):
@@ -335,7 +335,7 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
                 summary.append(f"scene {si:>3}  unknown    kf={kf_names}")
                 continue
             if read["kind"] == "roster":
-                grid_scenes += 1
+                grid_runs.append(run)
                 summary.append(f"scene {si:>3}  grid       kf={kf_names}")
                 continue
             summary.append(f"scene {si:>3}  {read['kind']:<9}  {read.get('raw_name') or '?':<14} "
@@ -344,12 +344,43 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
 
         reads = _merge_detail_runs(reads)
         results = _match_and_record(reads, dry_run)
-        if grid_scenes:
-            results.append({"status": "grid", "bucket": "grid", "images": [],
-                            "reason": f"{grid_scenes} box/grid scene(s) seen — census deferred"})
+        results.extend(_record_grid_segments(frames, _merge_spans(grid_runs), dry_run))
         if frames_out:
             (Path(out_dir) / "scenes.txt").write_text("\n".join(summary) + "\n")
     return results
+
+
+def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Join contiguous/overlapping [start, end) frame spans (a fast scroll can spike mid-grid
+    and split one scroll into several grid runs)."""
+    merged: list[tuple[int, int]] = []
+    for s in spans:
+        if merged and s[0] <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], s[1]))
+        else:
+            merged.append(s)
+    return merged
+
+
+def _record_grid_segments(frames: list[Path], spans: list[tuple[int, int]],
+                          dry_run: bool) -> list[dict]:
+    """Build a census per grid segment and record+report it via the shared helper."""
+    species = refdata.load_species()
+    out: list[dict] = []
+    conn = db.connect()
+    try:
+        for start, end in spans:
+            seg = frames[start:end]
+            census, gaps = grid_census.build_census(seg)
+            entries = [{"species_id": c.species_id, "name": species[c.species_id]["name"],
+                        "cp": c.cp, "favorite": c.favorite, "shadow": c.shadow} for c in census]
+            header = roster.read_total(seg[len(seg) // 2]) if seg else None
+            res = record_and_report_census(entries, header, conn, dry_run=dry_run)
+            out.append({"status": "grid", "bucket": "grid", "images": [], "census": res,
+                        "gaps": gaps, "low_confidence": len(seg) < 4})
+    finally:
+        conn.close()
+    return out
 
 
 def record_and_report_census(entries: list[dict], header: int | None, conn,
