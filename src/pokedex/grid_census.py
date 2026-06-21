@@ -157,3 +157,21 @@ def consolidate(placed: list[PlacedCell], *, row_band: float) -> list["roster.Ce
         if cluster:
             census.append(_vote(cluster))
     return census
+
+
+def build_census(frame_paths, read_cells_fn=None, *, advance: float = 0.5,
+                 row_band: float = 0.1, max_shift: int | None = None):
+    """Frames of a grid-scroll segment -> (census cells, coverage gaps).
+
+    OCR (read_cells_fn) runs only on the selected subset; scroll tracking runs on every frame.
+    """
+    fn = read_cells_fn or roster.read_cells
+    if not frame_paths:
+        return [], []
+    profiles = [column_profile(p) for p in frame_paths]
+    ms = max_shift if max_shift is not None else len(profiles[0]) // 2
+    offsets = accumulate_offsets(profiles, ms)
+    picks = select_census_frames(offsets, advance=advance)
+    located_by_frame = {i: fn(frame_paths[i]) for i in picks}
+    census = consolidate(place_cells(located_by_frame, offsets), row_band=row_band)
+    return census, coverage_gaps(offsets)

@@ -99,3 +99,23 @@ def test_consolidate_ors_flags():
     census = grid_census.consolidate(
         grid_census.place_cells(located_by_frame, [0.0, 0.0]), row_band=0.1)
     assert len(census) == 1 and census[0].favorite is True
+
+
+def test_build_census_orchestration(monkeypatch):
+    from pathlib import Path
+    frames = [Path(f"f{i}.png") for i in range(5)]
+    monkeypatch.setattr(grid_census, "column_profile", lambda p: np.zeros(100, np.float32))
+    monkeypatch.setattr(grid_census, "accumulate_offsets",
+                        lambda profs, ms: [0.0, 0.25, 0.5, 0.75, 1.0])
+
+    def fake_read(path):  # each frame is a 1-screen window over two physical cells
+        off = {"f0.png": 0.0, "f1.png": 0.25, "f2.png": 0.5, "f3.png": 0.75, "f4.png": 1.0}[path.name]
+        out = []
+        for species, cp, gy in [("pikachu", 533, 0.5), ("eevee", 960, 0.9)]:
+            if 0.0 <= gy - off <= 1.0:  # on screen in this frame
+                out.append(roster.LocatedCell(species, cp, False, False, 1.0 - (gy - off), 0))
+        return out
+
+    census, gaps = grid_census.build_census(frames, read_cells_fn=fake_read, row_band=0.1)
+    assert sorted((c.species_id, c.cp) for c in census) == [("eevee", 960), ("pikachu", 533)]
+    assert gaps == []
