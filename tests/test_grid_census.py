@@ -60,7 +60,7 @@ def test_coverage_gaps_detects_jump():
     gaps = grid_census.coverage_gaps([0.0, 0.2, 1.8, 2.0])  # 0.2 -> 1.8 jumps a full screen
     assert len(gaps) == 1
     lo, hi = gaps[0]
-    assert lo == pytest.approx(1.2) and hi == pytest.approx(1.8)
+    assert lo == pytest.approx(0.2 + grid_census._SCREEN) and hi == pytest.approx(1.8)
 
 
 def test_coverage_gaps_none_when_smooth():
@@ -73,7 +73,7 @@ def _lc(species, cp, y, col, fav=False, shadow=False):
 
 def test_consolidate_votes_out_noise():
     # one physical cell seen across 3 frames; the middle frame misreads the species.
-    # offsets chosen so the cell holds a constant global_y = 0.5 (y = 0.5 + offset).
+    # offsets + y chosen so each cell holds a constant global_y (= offset + (1-y)); pikachu's cell sits at 0.5.
     located_by_frame = {
         0: [_lc("pikachu", 533, 0.50, 0), _lc("eevee", 960, 0.20, 0)],
         1: [_lc("pichu", 533, 0.55, 0), _lc("eevee", 960, 0.25, 0)],

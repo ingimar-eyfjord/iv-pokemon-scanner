@@ -365,6 +365,8 @@ def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
 def _record_grid_segments(frames: list[Path], spans: list[tuple[int, int]],
                           dry_run: bool) -> list[dict]:
     """Build a census per grid segment and record+report it via the shared helper."""
+    if not spans:
+        return []
     species = refdata.load_species()
     out: list[dict] = []
     conn = db.connect()
@@ -372,7 +374,8 @@ def _record_grid_segments(frames: list[Path], spans: list[tuple[int, int]],
         for start, end in spans:
             seg = frames[start:end]
             census, gaps = grid_census.build_census(seg)
-            entries = [{"species_id": c.species_id, "name": species[c.species_id]["name"],
+            entries = [{"species_id": c.species_id,
+                        "name": species.get(c.species_id, {}).get("name", c.species_id),
                         "cp": c.cp, "favorite": c.favorite, "shadow": c.shadow} for c in census]
             header = roster.read_total(seg[len(seg) // 2]) if seg else None
             res = record_and_report_census(entries, header, conn, dry_run=dry_run)

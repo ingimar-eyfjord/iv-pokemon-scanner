@@ -26,6 +26,7 @@ _PROFILE_SIZE = (32, 512)  # (width, height) downscale before profiling
 # tabs, owned-counter, search bar, bottom nav) is essential: averaged into the profile, those
 # fixed rows pin the cross-correlation at zero shift and the scroll is never detected.
 _SCROLL_REGION = (0.18, 0.90)
+_SCREEN = _SCROLL_REGION[1] - _SCROLL_REGION[0]  # fraction of full height that is one visible screen of cells
 
 
 @dataclass(frozen=True)
@@ -74,9 +75,9 @@ def scroll_offset(prof_a: np.ndarray, prof_b: np.ndarray, max_shift: int) -> flo
             best_s, best_score = s, score
     if best_s - 1 in scores and best_s + 1 in scores:  # parabolic sub-pixel peak
         y0, y1, y2 = scores[best_s - 1], scores[best_s], scores[best_s + 1]
-        denom = y0 - 2 * y1 + y2
-        if denom != 0:
-            return best_s + 0.5 * (y0 - y2) / denom
+        curv = y0 - 2 * y1 + y2
+        if curv != 0:
+            return best_s + 0.5 * (y0 - y2) / curv
     return float(best_s)
 
 
@@ -113,14 +114,14 @@ def select_census_frames(offsets: list[float], *, advance: float = 0.5) -> list[
 
 def coverage_gaps(offsets: list[float]) -> list[tuple[float, float]]:
     """Global-Y bands no frame showed: any consecutive-frame jump beyond one screen of overlap.
-    Each frame shows one screen, so a jump of d>1 leaves [prev+1, prev+d] unseen."""
+    Each frame shows one screen, so a jump of d>_SCREEN leaves [prev+_SCREEN, prev+d] unseen."""
     gaps: list[tuple[float, float]] = []
     for i in range(1, len(offsets)):
         d = offsets[i] - offsets[i - 1]
-        if d > 1.0:
-            gaps.append((offsets[i - 1] + 1.0, offsets[i]))
-        elif d < -1.0:
-            gaps.append((offsets[i] + 1.0, offsets[i - 1]))
+        if d > _SCREEN:
+            gaps.append((offsets[i - 1] + _SCREEN, offsets[i]))
+        elif d < -_SCREEN:
+            gaps.append((offsets[i] + _SCREEN, offsets[i - 1]))
     return gaps
 
 

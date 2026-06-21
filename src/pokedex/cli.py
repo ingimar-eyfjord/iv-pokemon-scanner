@@ -144,8 +144,6 @@ def _print_census_report(species, res, *, dry_run=False, gaps=None, source=""):
 
 
 def _roster(args) -> int:
-    from pathlib import Path
-
     cells = roster.scan_folder(args.folder)
     if not cells:
         print(f"No grid screenshots found in {args.folder}/")

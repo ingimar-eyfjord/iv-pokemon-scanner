@@ -31,7 +31,7 @@ def test_group_trailing_details_without_appraisal():
 pytestmark_shots = Path(__file__).resolve().parents[1] / "data" / "raw" / "screenshots"
 
 
-def test_record_and_report_census_records_and_diffs(monkeypatch, tmp_path):
+def test_record_and_report_census_records_and_diffs(tmp_path):
     from pokedex import coordinator, db
     conn = db.connect(tmp_path / "t.db")
     first = [{"species_id": "pidgey", "name": "Pidgey", "cp": 300, "favorite": False, "shadow": False}]
