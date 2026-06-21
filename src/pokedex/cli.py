@@ -6,7 +6,7 @@ import argparse
 
 from pathlib import Path
 
-from . import collection, coordinator, cp, db, ivsolver, ocr, reconcile, refdata, roster, screenshot
+from . import collection, coordinator, cp, db, ivsolver, ocr, refdata, roster, screenshot
 from .analytics import evaluate, pvp
 
 EXPORT_PATH = "web/public/data/keepers.json"
@@ -114,9 +114,36 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _roster(args) -> int:
-    from pathlib import Path
+def _print_census_report(species, res, *, dry_run=False, gaps=None, source=""):
+    where = f" ({source})" if source else ""
+    hdr = f" (box header says {res['header']} owned)" if res["header"] else ""
+    print(f"Census{where}: {res['count']} entries{hdr}.")
+    if gaps:
+        print(f"  ⚠ {len(gaps)} coverage gap(s) — some rows may not have been on screen.")
+    if res["header"] and abs(res["count"] - res["header"]) > max(5, int(0.05 * res["header"])):
+        print(f"  ⚠ census size {res['count']} differs from header {res['header']} — possible misreads.")
+    if res["first_scan"]:
+        print("  First scan — nothing to compare against yet.")
+    else:
+        rep = res["report"]
+        print("  Since the last scan:")
+        for sid, n in rep["new_species"]:
+            print(f"    + new: {n}× {species[sid]['name']}")
+        for src, dst, n in rep["evolutions"]:
+            print(f"    ↗ evolved: {n}× {species[src]['name']} → {species[dst]['name']}")
+        for fam, pt, nt in rep["family_deltas"]:
+            print(f"    ~ {species.get(fam, {}).get('name', fam)} family: {pt} → {nt}")
+        for sid, n in rep["gone_species"]:
+            print(f"    - gone (transferred?): {n}× {species[sid]['name']}")
+        if not any(rep.values()):
+            print("    no changes detected.")
+    for u in res["powerups"]:
+        print(f"    ⤴ powered up: {u['name']} CP{u['from_cp']} → CP{u['to_cp']} (now L{u['level']})")
+    if dry_run:
+        print("  (dry run — nothing saved)")
 
+
+def _roster(args) -> int:
     cells = roster.scan_folder(args.folder)
     if not cells:
         print(f"No grid screenshots found in {args.folder}/")
@@ -128,42 +155,24 @@ def _roster(args) -> int:
     header = roster.read_total(shots[0]) if shots else None
 
     conn = db.connect()
-    prev_ids = db.recent_scan_ids(1, conn)
-    prev_cells = db.scan_cells(prev_ids[0], conn) if prev_ids else None
-    db.record_roster_scan(entries, header, conn)
+    try:
+        print(f"Roster scan from {args.folder}/: {len(entries)} entries.")
+        print(f"  favorited: {sum(e['favorite'] for e in entries)}  | shadow: "
+              f"{sum(e['shadow'] for e in entries)}\n")
+        res = coordinator.record_and_report_census(entries, header, conn)
+        _print_census_report(species, res, source=args.folder)
 
-    print(f"Roster scan from {args.folder}/: {len(entries)} entries"
-          + (f" (box header says {header} owned)" if header else "") + ".")
-    print(f"  favorited: {sum(e['favorite'] for e in entries)}  | shadow: {sum(e['shadow'] for e in entries)}\n")
-
-    if prev_cells is None:
-        print("First scan — nothing to compare against yet.")
-    else:
-        rep = reconcile.reconcile(prev_cells, entries)
-        print("Since the last scan:")
-        for sid, n in rep["new_species"]:
-            print(f"  + new: {n}× {species[sid]['name']}")
-        for src, dst, n in rep["evolutions"]:
-            print(f"  ↗ evolved: {n}× {species[src]['name']} → {species[dst]['name']}")
-        for fam, pt, nt in rep["family_deltas"]:
-            print(f"  ~ {species.get(fam, {}).get('name', fam)} family: {pt} → {nt}")
-        for sid, n in rep["gone_species"]:
-            print(f"  - gone (transferred?): {n}× {species[sid]['name']}")
-        if not any(rep.values()):
-            print("  no changes detected.")
-
-    for u in reconcile.keeper_sync(entries, conn):
-        print(f"  ⤴ powered up: {u['name']} CP{u['from_cp']} → CP{u['to_cp']} (now L{u['level']}, level inferred)")
-
-    current = db.current_collection(conn)
-    captured = {(k["species_id"], k["cp"]) for k in current}
-    needs_appraisal = [e for e in entries if (e["species_id"], e["cp"]) not in captured]
-    needs_moveset = [k for k in current if not k["fast_move"]]
-    print(f"\nWorklist: {len(needs_appraisal)} need appraisal · {len(needs_moveset)} captured but missing moves")
-    print("Highest-CP still needing appraisal:")
-    for e in needs_appraisal[:8]:
-        print(f"   CP{e['cp']:<5} {e['name']}")
-    conn.close()
+        current = db.current_collection(conn)
+        captured = {(k["species_id"], k["cp"]) for k in current}
+        needs_appraisal = [e for e in entries if (e["species_id"], e["cp"]) not in captured]
+        needs_moveset = [k for k in current if not k["fast_move"]]
+        print(f"\nWorklist: {len(needs_appraisal)} need appraisal · "
+              f"{len(needs_moveset)} captured but missing moves")
+        print("Highest-CP still needing appraisal:")
+        for e in sorted(needs_appraisal, key=lambda e: -e["cp"])[:8]:
+            print(f"   CP{e['cp']:<5} {e['name']}")
+    finally:
+        conn.close()
     return 0
 
 
@@ -208,7 +217,7 @@ def _print_dump_results(results: list[dict], dry_run: bool, *, unit: str = "imag
     keepers = [r for r in results if r.get("keeper")]
     no_moves = sum(1 for r in keepers if not r["keeper"].fast_move)
     images = len({img for r in results for img in r["images"]})
-    grid = next((r["reason"] for r in results if r.get("bucket") == "grid"), None)
+    grid = next((r.get("reason") for r in results if r.get("bucket") == "grid" and r.get("reason")), None)
     print(f"\n{images} {unit}(s) → {len(keepers)} keeper(s) ({no_moves} still need a moveset capture), "
           f"{n('orphan')} orphan detail(s), {n('review')} review, {n('conflict')} conflict(s)."
           + (f"  {saved} saved/updated." if not dry_run else "  (dry run — nothing saved)"))
@@ -232,6 +241,15 @@ def _video(args) -> int:
         print(f"No usable scenes extracted from {args.video}.")
         return 0
     _print_dump_results(results, args.dry_run, unit="scene image")
+    grid_results = [r for r in results if r.get("bucket") == "grid" and "census" in r]
+    if grid_results:
+        species = refdata.load_species()
+        for r in grid_results:
+            print()
+            _print_census_report(species, r["census"], dry_run=args.dry_run,
+                                 gaps=r.get("gaps"), source="grid scroll")
+            if r.get("low_confidence"):
+                print("  ⚠ short grid segment — low confidence (no voting).")
     if args.frames_out:
         print(f"\nPer-scene keyframe summary → {args.frames_out}/scenes.txt")
     return 0

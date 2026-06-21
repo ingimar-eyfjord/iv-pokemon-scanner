@@ -15,7 +15,7 @@ import contextlib
 import sys
 import tempfile
 
-from . import collection, db, matcher, ocr, refdata, screenshot, video
+from . import collection, db, grid_census, matcher, ocr, reconcile, refdata, roster, screenshot, video
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 _CP_ANY = re.compile(r"CP\s*([0-9]{2,5})", re.IGNORECASE)
@@ -320,7 +320,7 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
         runs = video.segment_runs(diffs)
 
         reads: list[dict] = []
-        grid_scenes = 0
+        grid_runs: list[tuple[int, int]] = []
         summary: list[str] = []
         total = len(runs)
         for si, run in enumerate(runs):
@@ -335,7 +335,7 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
                 summary.append(f"scene {si:>3}  unknown    kf={kf_names}")
                 continue
             if read["kind"] == "roster":
-                grid_scenes += 1
+                grid_runs.append(run)
                 summary.append(f"scene {si:>3}  grid       kf={kf_names}")
                 continue
             summary.append(f"scene {si:>3}  {read['kind']:<9}  {read.get('raw_name') or '?':<14} "
@@ -344,12 +344,61 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
 
         reads = _merge_detail_runs(reads)
         results = _match_and_record(reads, dry_run)
-        if grid_scenes:
-            results.append({"status": "grid", "bucket": "grid", "images": [],
-                            "reason": f"{grid_scenes} box/grid scene(s) seen — census deferred"})
+        results.extend(_record_grid_segments(frames, _merge_spans(grid_runs), dry_run))
         if frames_out:
             (Path(out_dir) / "scenes.txt").write_text("\n".join(summary) + "\n")
     return results
+
+
+def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Join contiguous/overlapping [start, end) frame spans (a fast scroll can spike mid-grid
+    and split one scroll into several grid runs)."""
+    merged: list[tuple[int, int]] = []
+    for s in spans:
+        if merged and s[0] <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], s[1]))
+        else:
+            merged.append(s)
+    return merged
+
+
+def _record_grid_segments(frames: list[Path], spans: list[tuple[int, int]],
+                          dry_run: bool) -> list[dict]:
+    """Build a census per grid segment and record+report it via the shared helper."""
+    if not spans:
+        return []
+    species = refdata.load_species()
+    out: list[dict] = []
+    conn = db.connect()
+    try:
+        for start, end in spans:
+            seg = frames[start:end]
+            census, gaps = grid_census.build_census(seg)
+            entries = [{"species_id": c.species_id,
+                        "name": species.get(c.species_id, {}).get("name", c.species_id),
+                        "cp": c.cp, "favorite": c.favorite, "shadow": c.shadow} for c in census]
+            header = roster.read_total(seg[len(seg) // 2]) if seg else None
+            res = record_and_report_census(entries, header, conn, dry_run=dry_run)
+            out.append({"status": "grid", "bucket": "grid", "images": [], "census": res,
+                        "gaps": gaps, "low_confidence": len(seg) < 4})
+    finally:
+        conn.close()
+    return out
+
+
+def record_and_report_census(entries: list[dict], header: int | None, conn,
+                             *, dry_run: bool = False) -> dict:
+    """Record a census scan (unless dry_run), diff it against the previous scan, and auto-advance
+    powered-up keepers. Returns a structured report for the caller to print. `conn` is required
+    (caller owns its lifecycle); dry_run still reads the prior scan for the diff."""
+    prev_ids = db.recent_scan_ids(1, conn)
+    prev_cells = db.scan_cells(prev_ids[0], conn) if prev_ids else None
+    if not dry_run:
+        db.record_roster_scan(entries, header, conn)
+    rep = reconcile.reconcile(prev_cells, entries) if prev_cells is not None else None
+    powerups = [] if dry_run else reconcile.keeper_sync(entries, conn)
+    return {"count": len(entries), "header": header, "first_scan": prev_cells is None,
+            "report": rep, "powerups": powerups}
 
 
 def _match_and_record(reads: list[dict], dry_run: bool) -> list[dict]:

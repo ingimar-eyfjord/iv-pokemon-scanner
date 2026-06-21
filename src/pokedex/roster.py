@@ -36,6 +36,16 @@ class Cell:
     shadow: bool = False
 
 
+@dataclass(frozen=True)
+class LocatedCell:
+    species_id: str
+    cp: int
+    favorite: bool
+    shadow: bool
+    y: float    # normalized, bottom-origin (the name fragment's y)
+    col: int    # 0..2
+
+
 @functools.lru_cache(maxsize=1)
 def _name_index() -> dict[str, str]:
     return {s["name"].lower(): sid for sid, s in load_species().items()}
@@ -73,8 +83,8 @@ def _has_star(ymask: np.ndarray, col: int, cp_y: float, cp_h: float) -> bool:
     return ymask[y_top:y_bot, x0:x1].sum() > 30
 
 
-def parse_grid(image_path: str | Path) -> list[Cell]:
-    """Ordered cells (row-major / CP-descending) read from one box-grid screenshot."""
+def read_cells(image_path: str | Path) -> list[LocatedCell]:
+    """Cells with in-frame y + column, in no particular global order (no CP sort)."""
     fragments = ocr.recognize(image_path)
     ymask = _yellow_mask(np.asarray(Image.open(image_path).convert("RGB")).astype(int))
     names_idx = _name_index()
@@ -92,14 +102,19 @@ def parse_grid(image_path: str | Path) -> list[Cell]:
         elif (cp := _cp_value(text)) is not None:
             cps.append((cp, _column(x), y, h))
 
-    cells: list[Cell] = []
+    located: list[LocatedCell] = []
     for species_id, col, ny, shadow in names:
         above = [(cy, cp, ch) for cp, ccol, cy, ch in cps if ccol == col and cy > ny]
         if not above:
             continue
         cy, cp, ch = min(above, key=lambda t: t[0] - ny)  # nearest CP above
-        cells.append(Cell(species_id, cp, _has_star(ymask, col, cy, ch), shadow))
+        located.append(LocatedCell(species_id, cp, _has_star(ymask, col, cy, ch), shadow, ny, col))
+    return located
 
+
+def parse_grid(image_path: str | Path) -> list[Cell]:
+    """Ordered cells (row-major / CP-descending) read from one box-grid screenshot."""
+    cells = [Cell(c.species_id, c.cp, c.favorite, c.shadow) for c in read_cells(image_path)]
     # The box is sorted by CP descending, so that's the global reading order — and the
     # consistent order stitching needs. (species_id breaks same-CP ties deterministically.)
     cells.sort(key=lambda c: (-c.cp, c.species_id))
