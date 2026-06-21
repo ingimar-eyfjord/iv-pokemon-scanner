@@ -22,6 +22,10 @@ from PIL import Image
 from . import roster
 
 _PROFILE_SIZE = (32, 512)  # (width, height) downscale before profiling
+# Fraction of full frame height that actually scrolls. Cropping out the static UI (status bar,
+# tabs, owned-counter, search bar, bottom nav) is essential: averaged into the profile, those
+# fixed rows pin the cross-correlation at zero shift and the scroll is never detected.
+_SCROLL_REGION = (0.18, 0.90)
 
 
 @dataclass(frozen=True)
@@ -36,10 +40,16 @@ class PlacedCell:
 
 
 def column_profile(frame_path: str | Path) -> np.ndarray:
-    """Per-row brightness profile of a frame (mean over x), top-origin, length _PROFILE_SIZE[1]."""
+    """Per-row brightness profile of the *scrolling* region (mean over x), top-origin.
+
+    The frame is resized to _PROFILE_SIZE then sliced to _SCROLL_REGION, so the returned profile
+    is a window of the full-frame 512-row profile (its row unit stays 1/512 of the full height —
+    accumulate_offsets relies on that to normalize offsets to full-frame fractions)."""
     with Image.open(frame_path) as im:
         small = im.convert("L").resize(_PROFILE_SIZE)
-    return np.asarray(small, dtype=np.float32).mean(axis=1)
+    prof = np.asarray(small, dtype=np.float32).mean(axis=1)
+    h = _PROFILE_SIZE[1]
+    return prof[int(_SCROLL_REGION[0] * h): int(_SCROLL_REGION[1] * h)]
 
 
 def scroll_offset(prof_a: np.ndarray, prof_b: np.ndarray, max_shift: int) -> float:
@@ -71,13 +81,16 @@ def scroll_offset(prof_a: np.ndarray, prof_b: np.ndarray, max_shift: int) -> flo
 
 
 def accumulate_offsets(profiles: list[np.ndarray], max_shift: int) -> list[float]:
-    """Cumulative scroll per frame, normalized to fraction-of-screen-height. offsets[0] = 0.0."""
+    """Cumulative scroll per frame, normalized to fraction of full frame height. offsets[0] = 0.0.
+
+    Profiles are windows of a _PROFILE_SIZE[1]-row full-frame resize, so a shift is in those
+    full-frame row units; dividing by _PROFILE_SIZE[1] yields a full-frame fraction that adds
+    coherently to a cell's (1 - y)."""
     if not profiles:
         return []
-    plen = len(profiles[0])
     acc = [0.0]
     for i in range(1, len(profiles)):
-        acc.append(acc[-1] + scroll_offset(profiles[i - 1], profiles[i], max_shift) / plen)
+        acc.append(acc[-1] + scroll_offset(profiles[i - 1], profiles[i], max_shift) / _PROFILE_SIZE[1])
     return acc
 
 

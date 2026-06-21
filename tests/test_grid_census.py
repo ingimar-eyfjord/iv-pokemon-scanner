@@ -33,9 +33,11 @@ def test_accumulate_offsets_cumulative_and_normalized(monkeypatch):
     shifts = iter([10.0, -4.0])
     monkeypatch.setattr(grid_census, "scroll_offset", lambda a, b, m: next(shifts))
     acc = grid_census.accumulate_offsets(profiles, max_shift=50)
+    # offsets normalize by the full-frame profile height (profiles are scroll-region windows of it)
+    full_h = grid_census._PROFILE_SIZE[1]
     assert acc[0] == 0.0
-    assert acc[1] == pytest.approx(10.0 / 100)
-    assert acc[2] == pytest.approx((10.0 - 4.0) / 100)
+    assert acc[1] == pytest.approx(10.0 / full_h)
+    assert acc[2] == pytest.approx((10.0 - 4.0) / full_h)
 
 
 def test_select_steady_scroll_spaces_by_advance():
