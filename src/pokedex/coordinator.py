@@ -15,7 +15,7 @@ import contextlib
 import sys
 import tempfile
 
-from . import collection, db, matcher, ocr, refdata, screenshot, video
+from . import collection, db, grid_census, matcher, ocr, reconcile, refdata, roster, screenshot, video
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 _CP_ANY = re.compile(r"CP\s*([0-9]{2,5})", re.IGNORECASE)
@@ -350,6 +350,21 @@ def ingest_video(video_path: str | Path, dry_run: bool = False, *,
         if frames_out:
             (Path(out_dir) / "scenes.txt").write_text("\n".join(summary) + "\n")
     return results
+
+
+def record_and_report_census(entries: list[dict], header: int | None, conn,
+                             *, dry_run: bool = False) -> dict:
+    """Record a census scan (unless dry_run), diff it against the previous scan, and auto-advance
+    powered-up keepers. Returns a structured report for the caller to print. `conn` is required
+    (caller owns its lifecycle); dry_run still reads the prior scan for the diff."""
+    prev_ids = db.recent_scan_ids(1, conn)
+    prev_cells = db.scan_cells(prev_ids[0], conn) if prev_ids else None
+    if not dry_run:
+        db.record_roster_scan(entries, header, conn)
+    rep = reconcile.reconcile(prev_cells, entries) if prev_cells is not None else None
+    powerups = [] if dry_run else reconcile.keeper_sync(entries, conn)
+    return {"count": len(entries), "header": header, "first_scan": prev_cells is None,
+            "report": rep, "powerups": powerups}
 
 
 def _match_and_record(reads: list[dict], dry_run: bool) -> list[dict]:
