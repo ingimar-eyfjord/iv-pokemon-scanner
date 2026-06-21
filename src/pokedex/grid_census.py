@@ -79,3 +79,33 @@ def accumulate_offsets(profiles: list[np.ndarray], max_shift: int) -> list[float
     for i in range(1, len(profiles)):
         acc.append(acc[-1] + scroll_offset(profiles[i - 1], profiles[i], max_shift) / plen)
     return acc
+
+
+def select_census_frames(offsets: list[float], *, advance: float = 0.5) -> list[int]:
+    """Indices to OCR: emit a frame whenever cumulative travel since the last pick exceeds
+    `advance` screens (either direction). Skips pauses, densifies fast scrolls; first + last
+    always included so the ends are covered."""
+    if not offsets:
+        return []
+    picks = [0]
+    last = offsets[0]
+    for i in range(1, len(offsets)):
+        if abs(offsets[i] - last) >= advance:
+            picks.append(i)
+            last = offsets[i]
+    if picks[-1] != len(offsets) - 1:
+        picks.append(len(offsets) - 1)
+    return picks
+
+
+def coverage_gaps(offsets: list[float]) -> list[tuple[float, float]]:
+    """Global-Y bands no frame showed: any consecutive-frame jump beyond one screen of overlap.
+    Each frame shows one screen, so a jump of d>1 leaves [prev+1, prev+d] unseen."""
+    gaps: list[tuple[float, float]] = []
+    for i in range(1, len(offsets)):
+        d = offsets[i] - offsets[i - 1]
+        if d > 1.0:
+            gaps.append((offsets[i - 1] + 1.0, offsets[i]))
+        elif d < -1.0:
+            gaps.append((offsets[i] + 1.0, offsets[i - 1]))
+    return gaps

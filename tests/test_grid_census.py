@@ -36,3 +36,30 @@ def test_accumulate_offsets_cumulative_and_normalized(monkeypatch):
     assert acc[0] == 0.0
     assert acc[1] == pytest.approx(10.0 / 100)
     assert acc[2] == pytest.approx((10.0 - 4.0) / 100)
+
+
+def test_select_steady_scroll_spaces_by_advance():
+    offsets = [i * 0.1 for i in range(11)]  # 0.0 .. 1.0
+    picks = grid_census.select_census_frames(offsets, advance=0.5)
+    assert picks == [0, 5, 10]
+
+
+def test_select_skips_pause():
+    assert grid_census.select_census_frames([0.0, 0.0, 0.0, 0.0, 0.0], advance=0.5) == [0, 4]
+
+
+def test_select_handles_up_then_down():
+    offsets = [0.0, 0.3, 0.6, 0.3, 0.0]  # down then back up
+    picks = grid_census.select_census_frames(offsets, advance=0.5)
+    assert picks == [0, 2, 4]
+
+
+def test_coverage_gaps_detects_jump():
+    gaps = grid_census.coverage_gaps([0.0, 0.2, 1.8, 2.0])  # 0.2 -> 1.8 jumps a full screen
+    assert len(gaps) == 1
+    lo, hi = gaps[0]
+    assert lo == pytest.approx(1.2) and hi == pytest.approx(1.8)
+
+
+def test_coverage_gaps_none_when_smooth():
+    assert grid_census.coverage_gaps([i * 0.4 for i in range(6)]) == []
