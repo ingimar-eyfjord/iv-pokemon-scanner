@@ -13,9 +13,15 @@ data/reference/
 data/raw/
 data/dynamax/
 
+# Extracted video frames (large, personal screen recordings)
+data/video_frames_*/
+
 # Derived data + generated site
 data/processed/
 output/
+
+# Editor / local tooling config
+.vscode/
 
 # Next.js dashboard
 web/node_modules/
